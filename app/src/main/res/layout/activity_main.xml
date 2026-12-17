@@ -1168,6 +1168,44 @@
                     android:layout_marginStart="14dp"
                     android:layout_marginEnd="14dp" />
 
+                <LinearLayout
+                    android:id="@+id/btn_drawer_image_studio"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_marginTop="2dp"
+                    android:background="@drawable/m3_drawer_item_background"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="12dp">
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="14dp"
+                        android:src="@android:drawable/ic_menu_gallery"
+                        app:tint="?attr/textColorSecondary"
+                        android:contentDescription="Image Studio" />
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Image Studio"
+                        android:textColor="?attr/textColorPrimary"
+                        android:textSize="13.5sp"
+                        android:fontFamily="sans-serif-medium" />
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:src="@drawable/ic_chevron_right"
+                        app:tint="?attr/textColorSecondary"
+                        android:alpha="0.4"
+                        android:contentDescription="Navigate" />
+                </LinearLayout>
+
                 <!-- Settings Item (M3 Drawer Item) -->
                 <LinearLayout
                     android:id="@+id/btn_drawer_settings"

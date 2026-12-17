@@ -39,6 +39,8 @@
             android:exported="false"
             android:theme="@style/Theme.MobiGPT" />
         
+        <activity android:name=".image.ImageStudioActivity" android:exported="false" android:parentActivityName=".MainActivity" android:theme="@style/Theme.MobiGPT" />
+        
         <!-- Main Activity -->
         <activity
             android:name=".MainActivity"
