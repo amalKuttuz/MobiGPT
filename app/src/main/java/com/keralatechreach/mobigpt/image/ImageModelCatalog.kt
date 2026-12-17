@@ -14,14 +14,18 @@ object ImageModelCatalog {
     const val REPO = "Q-P1NG/qdream-models"
     const val SOURCE = "https://huggingface.co/Q-P1NG/qdream-models"
 
-    // Catalogue entries are metadata only. No model weights are bundled in the APK.
+    // These are real bundle directory names from the upstream model card.
     val models = listOf(
-        ImageModelSpec("DreamShaper 8 LCM · CPU", "dreamshaper8-lcm-int8", "ARM64 CPU", 6, 384, "~1.10 GB", "Recommended starting model"),
-        ImageModelSpec("Realistic Vision 6 LCM · CPU", "realisticvision6-lcm-int8", "ARM64 CPU", 6, 384, "~1.10 GB", "Photorealistic style"),
-        ImageModelSpec("CyberRealistic LCM · CPU", "cyberrealistic-final-lcm-int8", "ARM64 CPU", 6, 384, "~1.10 GB", "Photorealistic style"),
-        ImageModelSpec("DreamShaper LCM · NPU v73", "dreamshaper8-lcm-npu-v73", "Qualcomm Hexagon v73", 8, 512, "~1.01 GB", "Snapdragon 8 Gen 2 / supported 7 Gen 4"),
-        ImageModelSpec("DreamShaper LCM · NPU v75", "dreamshaper8-lcm-npu-v75", "Qualcomm Hexagon v75", 8, 512, "~1.01 GB", "Snapdragon 8 Gen 3"),
-        ImageModelSpec("DreamShaper LCM · NPU v79", "dreamshaper8-lcm-npu-v79", "Qualcomm Hexagon v79", 8, 512, "~1.01 GB", "Snapdragon 8 Elite"),
-        ImageModelSpec("DreamShaper LCM · NPU v81", "dreamshaper8-lcm-npu-v81", "Qualcomm Hexagon v81", 8, 512, "~1.01 GB", "Snapdragon 8 Elite Gen 5")
+        ImageModelSpec("DreamShaper 8 LCM · CPU", "dreamshaper8-lcm-int8", "ARM64 CPU", 6, 384, "~1.10 GB", "Best general-purpose starting point"),
+        ImageModelSpec("Realistic Vision V6 · CPU", "realisticvision6-lcm-int8", "ARM64 CPU", 6, 384, "~1.10 GB", "Photorealistic images"),
+        ImageModelSpec("CyberRealistic · CPU", "cyberrealistic-final-lcm-int8", "ARM64 CPU", 6, 384, "~1.10 GB", "Photorealistic portraits"),
+        ImageModelSpec("DreamShaper · NPU v73", "dreamshaper8-lcm-npu-v73", "Qualcomm Hexagon v73", 8, 512, "~1.01 GB", "Snapdragon 8 Gen 2 / supported 7 Gen 4"),
+        ImageModelSpec("DreamShaper · NPU v75", "dreamshaper8-lcm-npu-v75", "Qualcomm Hexagon v75", 8, 512, "~1.01 GB", "Snapdragon 8 Gen 3"),
+        ImageModelSpec("DreamShaper · NPU v79", "dreamshaper8-lcm-npu-v79", "Qualcomm Hexagon v79", 8, 512, "~1.01 GB", "Snapdragon 8 Elite"),
+        ImageModelSpec("DreamShaper · NPU v81", "dreamshaper8-lcm-npu-v81", "Qualcomm Hexagon v81", 8, 512, "~1.01 GB", "Snapdragon 8 Elite Gen 5"),
+        ImageModelSpec("CyberRealistic · NPU v73", "cyberrealistic-final-lcm-npu-v73", "Qualcomm Hexagon v73", 8, 512, "~1.01 GB", "Snapdragon 8 Gen 2 / supported 7 Gen 4"),
+        ImageModelSpec("CyberRealistic · NPU v75", "cyberrealistic-final-lcm-npu-v75", "Qualcomm Hexagon v75", 8, 512, "~1.01 GB", "Snapdragon 8 Gen 3"),
+        ImageModelSpec("CyberRealistic · NPU v79", "cyberrealistic-final-lcm-npu-v79", "Qualcomm Hexagon v79", 8, 512, "~1.01 GB", "Snapdragon 8 Elite"),
+        ImageModelSpec("CyberRealistic · NPU v81", "cyberrealistic-final-lcm-npu-v81", "Qualcomm Hexagon v81", 8, 512, "~1.01 GB", "Snapdragon 8 Elite Gen 5")
     )
 }

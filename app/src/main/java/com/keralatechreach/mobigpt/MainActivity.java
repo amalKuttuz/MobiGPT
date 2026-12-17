@@ -4500,15 +4500,6 @@ public class MainActivity extends BaseActivity implements ChatHistoryAdapter.OnC
             });
         }
 
-        View btnImageStudio = findViewById(R.id.btn_drawer_image_studio);
-        if (btnImageStudio != null) {
-            btnImageStudio.setOnClickListener(v -> {
-                performHapticFeedback(v);
-                if (drawerLayout != null) drawerLayout.closeDrawers();
-                startActivity(new Intent(this, com.keralatechreach.mobigpt.image.ImageStudioActivity.class));
-            });
-        }
-
         View btnDrawerSettings = findViewById(R.id.btn_drawer_settings);
         if (btnDrawerSettings != null) {
             btnDrawerSettings.setOnClickListener(v -> {
@@ -5326,6 +5317,9 @@ public class MainActivity extends BaseActivity implements ChatHistoryAdapter.OnC
             Log.d(TAG, "onOptionsItemSelected: Export clicked");
             // Export conversation
             showExportDialog();
+            return true;
+        } else if (id == R.id.action_image_studio) {
+            startActivity(new Intent(this, com.keralatechreach.mobigpt.image.ImageStudioActivity.class));
             return true;
         } else if (id == R.id.action_settings) {
             Log.d(TAG, "onOptionsItemSelected: Settings clicked");

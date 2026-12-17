@@ -43,6 +43,12 @@
         android:icon="@drawable/ic_export"
         app:showAsAction="never" />
     
+    <item
+        android:id="@+id/action_image_studio"
+        android:title="Image Studio"
+        android:icon="@drawable/ic_palette"
+        app:showAsAction="never" />
+    
     <!-- Settings -->
     <item
         android:id="@+id/action_settings"
