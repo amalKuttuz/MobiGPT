@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ main, Stable ]
+    branches: [ main, Stable, feature/offline-image-generation ]
   pull_request:
     branches: [ main, Stable ]
 
