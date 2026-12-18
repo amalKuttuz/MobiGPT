@@ -295,7 +295,7 @@ class ImageStudioActivity : AppCompatActivity() {
     }
 
     private fun field(hintText: String, lines: Int) = TextInputEditText(this).apply { hint = hintText; minLines = lines; gravity = Gravity.TOP; textSize = 14f }
-    private fun promptLayout(hint: String, input: TextInputEditText) = TextInputLayout(this).apply { this.hint = hint; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE; addView(input, ViewGroup.LayoutParams(-1, -2)) }
+    private fun promptLayout(hint: String, input: TextInputEditText) = TextInputLayout(this).apply { this.hint = hint; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE; addView(input, LinearLayout.LayoutParams(-1, -2)) }
     private fun label(s: String) = TextView(this).apply { text = s; textSize = 12f; setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant)); setPadding(0, dp(8), 0, dp(4)) }
     private fun text(parent: LinearLayout, s: String, size: Float, bold: Boolean): TextView = TextView(this).apply { text = s; textSize = size; setTextColor(resolveColor(if (bold) com.google.android.material.R.attr.colorOnSurface else com.google.android.material.R.attr.colorOnSurfaceVariant)); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(3), 0, dp(3)); parent.addView(this, LinearLayout.LayoutParams(-1, -2)) }
     private fun card(parent: LinearLayout): LinearLayout {
