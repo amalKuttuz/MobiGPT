@@ -175,7 +175,7 @@ class ImageStudioActivity : AppCompatActivity() {
         val save = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Save image to gallery"
             isEnabled = false
-            setOnClickListener { lastBitmap?.let { bitmap -> if (saveToGallery(bitmap) != null) showStatus("Image saved", "Saved to Pictures/MobiGPT.", 100, false) else showError("Could not save image", IllegalStateException("Android could not write the image to the gallery.")) } }
+            setOnClickListener { lastBitmap?.let { bitmap -> if (saveToGallery(bitmap) != null) showStatus("Image saved", "Saved to Pictures/MobiGPT.", 100, false) else showError("Could not save image", IllegalStateException("Android could not write the image to the gallery. Check available storage and try again.")) } }
         }
         resultCard.addView(save)
         preview.tag = save
@@ -244,7 +244,8 @@ class ImageStudioActivity : AppCompatActivity() {
                 preview.setImageBitmap(image)
                 (preview.tag as? MaterialButton)?.isEnabled = true
                 val saved = saveToGallery(image)
-                showStatus("Generation complete", if (saved != null) "Image saved to Pictures/MobiGPT." else "Image created, but gallery saving failed. Use Save image to retry.", 100, false)
+                if (saved != null) showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
+                else showError("Image created, but could not save it", IllegalStateException("The image is ready in the preview. Check available storage, then use Save image to retry."))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 showStatus("Generation cancelled", "The generation was stopped. You can edit the prompt and try again.", null, false)
             } catch (e: Exception) {
@@ -275,17 +276,19 @@ class ImageStudioActivity : AppCompatActivity() {
         }.show()
     }
     private fun saveToGallery(bitmap: Bitmap): Uri? {
+        var pendingUri: Uri? = null
         return try {
             val name = "MobiGPT_${System.currentTimeMillis()}.png"
             if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/png"); put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MobiGPT"); put(MediaStore.Images.Media.IS_PENDING, 1) }
                 val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Could not create a gallery image entry.")
+                pendingUri = uri
                 val stream = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Could not open the gallery image for writing.")
                 stream.use { if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IllegalStateException("PNG encoding failed.") }
-                values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0); contentResolver.update(uri, values, null, null); uri
+                values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0); contentResolver.update(uri, values, null, null); pendingUri = null; uri
             } else MediaStore.Images.Media.insertImage(contentResolver, bitmap, name, "Generated offline")?.let(Uri::parse)
                 ?: throw IllegalStateException("Could not save the generated image to the gallery.")
-        } catch (e: Exception) { android.util.Log.e("ImageStudio", "Gallery save failed", e); showError("Could not save image", e); null }
+        } catch (e: Exception) { pendingUri?.let { runCatching { contentResolver.delete(it, null, null) } }; android.util.Log.e("ImageStudio", "Gallery save failed", e); null }
     }
 
     private fun field(hintText: String, lines: Int) = TextInputEditText(this).apply { hint = hintText; minLines = lines; gravity = Gravity.TOP; textSize = 14f }
