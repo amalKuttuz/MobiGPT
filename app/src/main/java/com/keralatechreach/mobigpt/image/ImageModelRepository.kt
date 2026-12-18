@@ -16,7 +16,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import android.os.SystemClock
 
-data class ModelDownloadProgress(val downloaded: Long, val total: Long, val percent: Int, val bytesPerSecond: Long) { val speedText: String get() = String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1048576.0) }
+data class ModelDownloadProgress(val downloaded: Long, val total: Long, val percent: Int, val bytesPerSecond: Long, val stage: String = "downloading") { val speedText: String get() = String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1048576.0) }
 
 class ImageModelRepository(private val context: Context) {
     private val root = File(context.filesDir, "image-models").apply { mkdirs() }
@@ -41,8 +41,10 @@ class ImageModelRepository(private val context: Context) {
             }
             val url = URL("https://huggingface.co/${spec.repo}/resolve/main/$encoded")
             downloadFile(url, temp, remote.size, progress)
+            progress(ModelDownloadProgress(remote.size, remote.size, 100, 0L, "verifying"))
             require(isGguf(temp)) { "Downloaded file is not a valid GGUF model." }
             remote.sha256?.let { require(hash(temp).equals(it, true)) { "Model SHA-256 verification failed." } }
+            progress(ModelDownloadProgress(remote.size, remote.size, 100, 0L, "installing"))
             if (target.exists()) target.delete()
             check(temp.renameTo(target)) { "Could not install the model." }
         } catch (e: Throwable) {
