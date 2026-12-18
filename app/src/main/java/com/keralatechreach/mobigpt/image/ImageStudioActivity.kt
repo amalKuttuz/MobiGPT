@@ -242,7 +242,6 @@ class ImageStudioActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         statusTitle = text(statusTitleRow, "Ready", 14f, true)
-        statusTitleRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         generationSpinner = ProgressBar(this).apply {
             visibility = View.GONE
             isIndeterminate = true
