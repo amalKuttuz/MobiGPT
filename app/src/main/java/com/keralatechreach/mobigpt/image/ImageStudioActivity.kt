@@ -9,21 +9,22 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
+import android.view.ViewGroup
+import android.widget.*
 import android.text.Editable
 import android.text.TextWatcher
 import android.text.InputType
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -32,392 +33,257 @@ import java.util.Locale
 import kotlin.math.max
 
 class ImageStudioActivity : AppCompatActivity() {
-    private lateinit var root: LinearLayout
     private lateinit var repository: ImageModelRepository
-    private lateinit var status: TextView
-    private lateinit var progress: ProgressBar
-    private lateinit var promptInput: EditText
-    private lateinit var negativeInput: EditText
-    private lateinit var stepsInput: EditText
-    private lateinit var seedInput: EditText
-    private lateinit var imagePreview: ImageView
-    private lateinit var generateButton: Button
-    private lateinit var cancelButton: Button
-    private val engine = StableDiffusionEngine()
+    private lateinit var prompt: TextInputEditText
+    private lateinit var negative: TextInputEditText
+    private lateinit var steps: TextInputEditText
+    private lateinit var seed: TextInputEditText
+    private lateinit var statusTitle: TextView
+    private lateinit var statusDetail: TextView
+    private lateinit var progress: LinearProgressIndicator
+    private lateinit var generateButton: MaterialButton
+    private lateinit var preview: ImageView
+    private lateinit var modelName: TextView
+    private lateinit var modelMeta: TextView
+    private lateinit var modelState: TextView
     private var selected: ImageModelRepository.Installed? = null
+    private val engine = StableDiffusionEngine()
     private var contextHandle = 0L
     private var contextModelPath = ""
-    private var busy = false
     private var generationJob: Job? = null
-    private var contextReleaseJob: Job? = null
-    private var steps = 6
-    private var seed = -1L
+    private var lastBitmap: Bitmap? = null
+    private var stageBusy = false
 
     private val importPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importModel(uri)
+        if (uri != null) lifecycleScope.launch {
+            showStatus("Importing model", "Copying and validating the GGUF file…", null, false)
+            try {
+                selected = repository.importGguf(uri)
+                persistSelection()
+                updateModelCard()
+                showStatus("Model imported", "Your model is ready to use offline.", 100, false)
+            } catch (e: Exception) {
+                showError("Model import failed", e)
+            }
+        }
+    }
+
+    private val modelsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        loadSelection()
+        updateModelCard()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Image Studio"
         repository = ImageModelRepository(this)
-        val scroll = ScrollView(this)
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(24))
-        }
-        scroll.addView(root)
-        setContentView(scroll)
-        render()
+        loadSelection()
+        buildScreen()
+        updateModelCard()
     }
 
-    private fun render() {
-        root.removeAllViews()
-        addText("Image Studio", 26f, true)
-        addText("Offline text-to-image · runs locally on your phone", 14f, false)
-
-        val memory = ActivityManager.MemoryInfo()
-        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
-        val totalRam = memory.totalMem / 1073741824.0
-        addText(String.format(Locale.US, "RAM %.1f GB · %s", totalRam,
-            android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"), 13f, false)
-
-        if (!StableDiffusionEngine.isAvailable) {
-            addText("Image engine is not packaged for this device ABI. The native engine is built for arm64-v8a and x86_64; chat remains available on other ABIs.", 13f, false)
-        } else if (totalRam < 6.0) {
-            addText("This model family needs a 64-bit device with at least 6 GB RAM. Generation is disabled on this device to avoid predictable out-of-memory failures.", 13f, false)
+    private fun buildScreen() {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface)) }
+        val toolbar = MaterialToolbar(this).apply {
+            title = "Image Studio"
+            setNavigationIcon(com.google.android.material.R.drawable.material_ic_keyboard_arrow_left)
+            setNavigationOnClickListener { finish() }
+            setTitleTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface))
+            setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
         }
+        page.addView(toolbar, LinearLayout.LayoutParams(-1, dp(56)))
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(28))
+        }
+        scroll.addView(content)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(page)
 
-        addText("Prompt", 17f, true)
-        promptInput = EditText(this).apply {
-            hint = "Describe the image you want to create"
-            minLines = 3
-            setText(promptInputText)
-            isEnabled = !busy
-        }
-        promptInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                promptInputText = s?.toString().orEmpty()
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-        root.addView(promptInput, matchWrap())
-        addText("Negative prompt (optional)", 14f, false)
-        negativeInput = EditText(this).apply {
-            hint = "Things to avoid in the image"
-            minLines = 2
-            setText(negativePromptText)
-            isEnabled = !busy
-        }
-        negativeInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                negativePromptText = s?.toString().orEmpty()
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-        root.addView(negativeInput, matchWrap())
+        text(content, "Create images on your device", 20f, true)
+        text(content, "Offline text-to-image generation. Your prompt and image stay on this phone.", 13f, false)
 
-        addText("Steps (4–8)", 14f, false)
-        stepsInput = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(steps.toString())
-            isEnabled = !busy
-            addTextChangedListener(simpleWatcher { steps = it.toIntOrNull()?.coerceIn(4, 8) ?: 6 })
+        val modelCard = card(content)
+        val modelRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+        modelCard.addView(modelRow)
+        val modelInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        text(modelInfo, "IMAGE MODEL", 11f, true)
+        modelName = text(modelInfo, "No model selected", 16f, true)
+        modelMeta = text(modelInfo, "Download or import a model to begin", 12f, false)
+        modelState = text(modelInfo, "Not ready", 12f, false)
+        modelRow.addView(modelInfo)
+        val manage = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Manage"
+            setOnClickListener { modelsLauncher.launch(Intent(this@ImageStudioActivity, ImageModelsActivity::class.java)) }
         }
-        root.addView(stepsInput, matchWrap())
-        addText("Seed (-1 for random)", 14f, false)
-        seedInput = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
-            setText(seed.toString())
-            isEnabled = !busy
-            addTextChangedListener(simpleWatcher { seed = it.toLongOrNull() ?: -1L })
-        }
-        root.addView(seedInput, matchWrap())
+        modelRow.addView(manage)
+        content.addView(modelCard, marginParams(bottom = 14))
 
-        addText("Selected model", 17f, true)
-        addText(selected?.name ?: "Select or download a model below.", 13f, false)
-        generateButton = Button(this).apply {
-            text = if (busy) "Generating…" else "Generate image"
-            isEnabled = !busy && selected != null && StableDiffusionEngine.isAvailable && totalRam >= 6.0
+        text(content, "Prompt", 15f, true)
+        prompt = field("Describe the image you want to create", 4)
+        content.addView(promptLayout("Image description", prompt), marginParams(bottom = 12))
+        text(content, "Negative prompt", 15f, true)
+        negative = field("What should not appear in the image", 2)
+        content.addView(promptLayout("Optional", negative), marginParams(bottom = 14))
+
+        val settings = card(content)
+        text(settings, "GENERATION SETTINGS", 11f, true)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        steps = field("6", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("6") }
+        seed = field("-1 = random", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED; setText("-1") }
+        val a = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(label("Steps (4–8)")); addView(promptLayout("6", steps)) }
+        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(label("Seed")); addView(promptLayout("Random", seed)) }
+        row.addView(a); row.addView(b); settings.addView(row)
+        text(settings, "512 × 512 · LCM sampler · 4–8 steps", 12f, false)
+        content.addView(settings, marginParams(bottom = 14))
+
+        val statusCard = card(content)
+        val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val spinner = ProgressBar(this).apply { visibility = View.GONE; isIndeterminate = true }
+        statusRow.addView(spinner, LinearLayout.LayoutParams(dp(22), dp(22)))
+        val statusTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) } }
+        statusTitle = text(statusTexts, "Ready", 14f, true)
+        statusDetail = text(statusTexts, "Choose a model and enter a prompt.", 12f, false)
+        statusRow.addView(statusTexts)
+        statusCard.addView(statusRow)
+        progress = LinearProgressIndicator(this).apply { visibility = View.GONE; isIndeterminate = false; max = 100 }
+        statusCard.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(12) })
+        content.addView(statusCard, marginParams(bottom = 14))
+
+        generateButton = MaterialButton(this).apply {
+            text = "Generate image"
+            setIconResource(android.R.drawable.ic_menu_camera)
             setOnClickListener { generate() }
         }
-        root.addView(generateButton, matchWrap())
-        cancelButton = Button(this).apply {
+        content.addView(generateButton, marginParams(bottom = 8))
+        val cancel = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Cancel generation"
-            visibility = if (busy) View.VISIBLE else View.GONE
-            setOnClickListener { if (contextHandle != 0L) engine.nativeCancel(contextHandle) }
+            visibility = View.GONE
+            setOnClickListener { generationJob?.cancel(); if (contextHandle != 0L) engine.nativeCancel(contextHandle); showStatus("Cancelling", "Stopping the native generation safely…", null, true) }
         }
-        root.addView(cancelButton, matchWrap())
+        content.addView(cancel, marginParams(bottom = 14))
+        generateButton.tag = cancel
 
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            visibility = if (busy) View.VISIBLE else View.GONE
-        }
-        root.addView(progress, matchWrap())
-        status = addText(if (busy) "Preparing local inference…" else "Ready. No cloud service is used for generation.", 13f, false)
-
-        imagePreview = ImageView(this).apply {
+        val resultCard = card(content)
+        text(resultCard, "RESULT", 11f, true)
+        preview = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(lastBitmap)
+            minimumHeight = dp(220)
+            setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurfaceVariant))
+            contentDescription = "Generated image preview"
         }
-        root.addView(imagePreview, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(280)
-        ))
-
-        addText("Download models", 19f, true)
-        addText("Choose a quantized DreamShaper 8 LCM GGUF model. Downloads happen once; generation is offline afterwards.", 13f, false)
-        ImageModelCatalog.models.forEach { model ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                setBackgroundResource(android.R.drawable.dialog_holo_light_frame)
-            }
-            card.addView(TextView(this).apply {
-                text = model.title
-                textSize = 16f
-                setTextColor(0xff202124.toInt())
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-            card.addView(TextView(this).apply {
-                text = "${model.size} · ${model.ramGb} GB+ RAM recommended\n${model.note}"
-                textSize = 12f
-                setTextColor(0xff666666.toInt())
-                setPadding(0, dp(4), 0, dp(4))
-            })
-            card.addView(Button(this).apply {
-                text = if (repository.installed().any { it.name == "${model.id}.gguf" }) "Installed" else "Download model"
-                isEnabled = !busy && text != "Installed"
-                setOnClickListener { confirmLicence(model) }
-            })
-            card.addView(Button(this).apply {
-                text = "Use this model"
-                isEnabled = !busy && repository.installed().any { it.name == "${model.id}.gguf" }
-                setOnClickListener {
-                    selected = repository.installed().firstOrNull { it.name == "${model.id}.gguf" }
-                    resetEngineContext()
-                    render()
-                }
-            })
-            root.addView(card, matchWrap())
-            root.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
+        resultCard.addView(preview, LinearLayout.LayoutParams(-1, dp(300)))
+        val save = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Save image to gallery"
+            isEnabled = false
+            setOnClickListener { lastBitmap?.let { bitmap -> if (saveToGallery(bitmap) != null) showStatus("Image saved", "Saved to Pictures/MobiGPT.", 100, false) else showError("Could not save image", IllegalStateException("Android could not write the image to the gallery.")) } }
         }
-
-        addText("Installed / custom models", 19f, true)
-        val installed = repository.installed()
-        if (installed.isEmpty()) addText("No GGUF models installed.", 13f, false)
-        installed.forEach { model ->
-            root.addView(Button(this).apply {
-                text = "Use ${model.name} · ${formatBytes(model.bytes)}"
-                isEnabled = !busy
-                setOnClickListener {
-                    selected = model
-                    resetEngineContext()
-                    render()
-                }
-            }, matchWrap())
-        }
-        root.addView(Button(this).apply {
-            text = "Import custom GGUF model"
-            isEnabled = !busy
-            setOnClickListener { importPicker.launch(arrayOf("application/octet-stream", "application/gguf")) }
-        }, matchWrap())
-        root.addView(Button(this).apply {
-            text = "Save generated image to gallery"
-            isEnabled = lastBitmap != null
-            setOnClickListener { lastBitmap?.let { saveToGallery(it) } }
-        }, matchWrap())
+        resultCard.addView(save)
+        preview.tag = save
+        text(content, "Tip: first generation can take longer while the model is loaded into memory.", 12f, false)
+        updateGenerateEnabled()
     }
 
-    private var promptInputText = ""
-    private var negativePromptText = ""
-    private var lastBitmap: Bitmap? = null
-
-    private fun confirmLicence(model: ImageModelSpec) {
-        val prefs = getSharedPreferences("image_model_licence", MODE_PRIVATE)
-        if (prefs.getBoolean("accepted_openrail_v1", false)) { download(model); return }
-        AlertDialog.Builder(this)
-            .setTitle("Model licence")
-            .setMessage("This model is distributed under CreativeML OpenRAIL-M. Review the model card and licence. You must follow its use restrictions and retain the required attribution when redistributing the model.")
-            .setNegativeButton("Cancel", null)
-            .setNeutralButton("Open model card") { _, _ ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(model.licenseUrl)))
-            }
-            .setPositiveButton("I agree") { _, _ ->
-                prefs.edit().putBoolean("accepted_openrail_v1", true).apply()
-                download(model)
-            }.show()
+    private fun loadSelection() {
+        val prefs = getSharedPreferences("image_studio", MODE_PRIVATE)
+        val path = prefs.getString("selected_model_path", null)
+        selected = repository.installed().firstOrNull { it.path == path }
+            ?: repository.installed().firstOrNull()?.also { selected = it }
     }
-
-    private fun download(model: ImageModelSpec) {
-        setBusy(true, "Connecting to Hugging Face…")
-        lifecycleScope.launch {
-            try {
-                repository.download(model) { message -> runOnUiThread { if (::status.isInitialized) status.text = message } }
-                setBusy(false, "Model downloaded and GGUF header verified.")
-            } catch (e: Exception) {
-                setBusy(false, "Download failed: ${e.message ?: "unknown error"}")
-            }
-        }
+    private fun persistSelection() { getSharedPreferences("image_studio", MODE_PRIVATE).edit().putString("selected_model_path", selected?.path).apply() }
+    private fun updateModelCard() {
+        modelName.text = selected?.name ?: "No model selected"
+        modelMeta.text = selected?.let { "${formatBytes(it.bytes)} · Stored on this device" } ?: "Download or import a model to begin"
+        modelState.text = if (selected != null) "● Ready to generate offline" else "● Model required"
+        updateGenerateEnabled()
     }
-
-    private fun importModel(uri: Uri) {
-        setBusy(true, "Importing custom GGUF model…")
-        lifecycleScope.launch {
-            try {
-                selected = repository.importGguf(uri)
-                resetEngineContext()
-                setBusy(false, "Custom GGUF model imported.")
-            } catch (e: Exception) {
-                setBusy(false, "Import failed: ${e.message ?: "unknown error"}")
-            }
-        }
+    private fun updateGenerateEnabled() {
+        val mem = ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mem)
+        generateButton.isEnabled = !stageBusy && selected != null && StableDiffusionEngine.isAvailable && mem.totalMem >= 6L * 1024 * 1024 * 1024
     }
-
     private fun generate() {
-        val model = selected ?: return
-        promptInputText = promptInput.text?.toString().orEmpty().trim()
-        negativePromptText = negativeInput.text?.toString().orEmpty().trim()
-        steps = stepsInput.text?.toString()?.toIntOrNull()?.coerceIn(4, 8) ?: 6
-        seed = seedInput.text?.toString()?.toLongOrNull() ?: -1L
-        if (promptInputText.isBlank()) {
-            status.text = "Enter a prompt first."
-            return
-        }
-        val available = ActivityManager.MemoryInfo()
-        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(available)
-        if (available.availMem < 2200L * 1024L * 1024L) {
-            status.text = "Not enough free RAM. Close other apps or unload the chat model, then try again."
-            return
-        }
-        setBusy(true, "Loading model and generating offline…")
+        val model = selected ?: run { showStatus("No model selected", "Open Manage models and download or import a GGUF model.", null, false); return }
+        val promptText = prompt.text?.toString()?.trim().orEmpty()
+        if (promptText.isBlank()) { prompt.error = "Enter an image description"; prompt.requestFocus(); showError("Prompt is required", IllegalArgumentException("Enter a description before generating.")); return }
+        val memory = ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+        if (memory.availMem < 2200L * 1024L * 1024L) { showError("Not enough free memory", IllegalStateException("Only ${formatBytes(memory.availMem)} RAM is currently available. Close other apps or unload the chat model and retry.")); return }
+        val stepsValue = steps.text?.toString()?.toIntOrNull()?.coerceIn(4, 8) ?: 6
+        val seedValue = seed.text?.toString()?.toLongOrNull() ?: -1L
         generationJob = lifecycleScope.launch {
+            setBusy(true)
             try {
-                contextReleaseJob?.join()
+                showStatus("Loading model into memory", "Reading model weights. This may take a while on the first run.", null, true)
                 val bitmap = withContext(Dispatchers.IO) {
                     if (contextHandle == 0L || contextModelPath != model.path) {
-                        val oldHandle = contextHandle
-                        contextHandle = 0L
-                        contextModelPath = ""
-                        if (oldHandle != 0L) engine.nativeRelease(oldHandle)
-                        contextHandle = engine.nativeCreateContext(model.path, minOf(4, max(1, Runtime.getRuntime().availableProcessors() - 2)))
-                        contextModelPath = model.path
+                        val old = contextHandle; contextHandle = 0L; contextModelPath = ""
+                        if (old != 0L) engine.nativeRelease(old)
+                        val handle = engine.nativeCreateContext(model.path, minOf(4, max(1, Runtime.getRuntime().availableProcessors() - 2)))
+                        check(handle != 0L) { "Native engine returned an empty model context. Check device compatibility and model integrity." }
+                        contextHandle = handle; contextModelPath = model.path
                     }
-                    try {
-                        engine.nativeGenerate(contextHandle, promptInputText, negativePromptText,
-                            512, 512, steps, 1.5f, seed, object : StableDiffusionEngine.ProgressListener {
-                                override fun onProgress(stage: String, completed: Int, total: Int) {
-                                    runOnUiThread {
-                                        if (::status.isInitialized) status.text = stage
-                                        if (::progress.isInitialized && total > 0) progress.progress = (completed * 100 / total).coerceIn(0, 100)
-                                    }
+                    engine.nativeGenerate(contextHandle, promptText, negative.text?.toString().orEmpty(), 512, 512, stepsValue, 1.5f, seedValue,
+                        object : StableDiffusionEngine.ProgressListener {
+                            override fun onProgress(stage: String, completed: Int, total: Int) {
+                                runOnUiThread {
+                                    showStatus(stage.ifBlank { "Generating image" }, if (total > 0) "Generation step $completed of $total" else "Image engine is working…", if (total > 0) completed * 100 / total else null, true)
                                 }
-                            })
-                    } finally {
-                        // Do not free a native context while JNI generation is still using it.
-                        if (isDestroyed || isFinishing) {
-                            val oldHandle = contextHandle
-                            contextHandle = 0L
-                            contextModelPath = ""
-                            if (oldHandle != 0L) engine.nativeRelease(oldHandle)
-                        }
-                    }
+                            }
+                        })
                 }
-                val generatedBitmap = bitmap ?: throw IllegalStateException("The image engine returned no image. Check the model file and generation logs.")
-                lastBitmap = generatedBitmap
-                imagePreview.setImageBitmap(generatedBitmap)
-                val saved = saveToGallery(generatedBitmap)
-                setBusy(false, if (saved != null) "Generated offline and saved to Pictures/MobiGPT." else "Generated offline. Gallery save failed.")
+                val image = bitmap ?: error("The native image engine returned no image. Review the device log and confirm the GGUF model is supported.")
+                lastBitmap = image
+                preview.setImageBitmap(image)
+                (preview.tag as? MaterialButton)?.isEnabled = true
+                val saved = saveToGallery(image)
+                showStatus("Generation complete", if (saved != null) "Image saved to Pictures/MobiGPT." else "Image created, but gallery saving failed. Use Save image to retry.", 100, false)
             } catch (e: Exception) {
-                setBusy(false, "Generation failed: ${e.message ?: "unknown error"}")
-            }
+                if (e !is kotlinx.coroutines.CancellationException) showError("Image generation failed", e)
+            } finally { setBusy(false) }
         }
     }
-
-    private fun resetEngineContext() {
-        if (contextHandle != 0L) {
-            val old = contextHandle
-            contextHandle = 0L
-            contextModelPath = ""
-            contextReleaseJob = lifecycleScope.launch(Dispatchers.IO) { engine.nativeRelease(old) }
-        }
+    private fun setBusy(value: Boolean) {
+        stageBusy = value
+        prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
+        generateButton.isEnabled = !value && selected != null && StableDiffusionEngine.isAvailable
+        (generateButton.tag as? View)?.visibility = if (value) View.VISIBLE else View.GONE
+        updateGenerateEnabled()
     }
-
-    private fun saveToGallery(bitmap: Bitmap): Uri? {
-        return try {
-            val displayName = "MobiGPT_${System.currentTimeMillis()}.png"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MobiGPT")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
-                contentResolver.openOutputStream(uri)?.use { output ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
-                } ?: return null
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                contentResolver.update(uri, values, null, null)
-                uri
-            } else {
-                val inserted = MediaStore.Images.Media.insertImage(
-                    contentResolver, bitmap, displayName, "Generated offline by MobiGPT"
-                )
-                inserted?.let(Uri::parse)
-            }
-        } catch (_: Exception) { null }
+    private fun showStatus(title: String, detail: String, percent: Int?, active: Boolean) {
+        statusTitle.text = title; statusDetail.text = detail
+        progress.visibility = if (percent != null || active) View.VISIBLE else View.GONE
+        progress.isIndeterminate = percent == null && active
+        if (percent != null) progress.setProgressCompat(percent.coerceIn(0, 100), true)
     }
-
-    private fun setBusy(value: Boolean, message: String) {
-        busy = value
-        if (!isFinishing) runOnUiThread {
-            render()
-            status.text = message
-        }
+    private fun showError(title: String, error: Throwable) {
+        val message = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+        showStatus(title, message, null, false)
+        android.util.Log.e("ImageStudio", title, error)
+        com.google.android.material.snackbar.Snackbar.make(findViewById(android.R.id.content), "$title: $message", com.google.android.material.snackbar.Snackbar.LENGTH_LONG).setAction("Details") {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+        }.show()
     }
+    private fun saveToGallery(bitmap: Bitmap): Uri? = try {
+        val name = "MobiGPT_${System.currentTimeMillis()}.png"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/png"); put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MobiGPT"); put(MediaStore.Images.Media.IS_PENDING, 1) }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            contentResolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: return null
+            values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0); contentResolver.update(uri, values, null, null); uri
+        } else MediaStore.Images.Media.insertImage(contentResolver, bitmap, name, "Generated offline")?.let(Uri::parse)
+    } catch (e: Exception) { android.util.Log.e("ImageStudio", "Gallery save failed", e); null }
 
-    private fun addText(value: String, size: Float, bold: Boolean): TextView {
-        val view = TextView(this).apply {
-            text = value; textSize = size; setTextColor(0xff202124.toInt())
-            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(6), 0, dp(6))
-        }
-        root.addView(view, matchWrap())
-        return view
-    }
-
-    private fun simpleWatcher(onChange: (String) -> Unit) = object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-            onChange(s?.toString().orEmpty())
-        }
-        override fun afterTextChanged(s: Editable?) {}
-    }
-
-    private fun matchWrap() = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-    )
-    private fun formatBytes(bytes: Long) = String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-    override fun onDestroy() {
-        generationJob?.cancel()
-        if (contextHandle != 0L && StableDiffusionEngine.isAvailable) {
-            if (busy) {
-                // Native generation owns this pointer until it returns; cancel now and
-                // let the generation block's finally clause release it safely.
-                engine.nativeCancel(contextHandle)
-            } else {
-                val old = contextHandle
-                contextHandle = 0L
-                contextModelPath = ""
-                engine.nativeRelease(old)
-            }
-        }
-        super.onDestroy()
-    }
+    private fun field(hintText: String, lines: Int) = TextInputEditText(this).apply { hint = hintText; minLines = lines; gravity = Gravity.TOP; textSize = 14f }
+    private fun promptLayout(hint: String, input: TextInputEditText) = TextInputLayout(this).apply { this.hint = hint; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE; addView(input, ViewGroup.LayoutParams(-1, -2)) }
+    private fun label(s: String) = TextView(this).apply { text = s; textSize = 12f; setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant)); setPadding(0, dp(8), 0, dp(4)) }
+    private fun text(parent: LinearLayout, s: String, size: Float, bold: Boolean): TextView = TextView(this).apply { text = s; textSize = size; setTextColor(resolveColor(if (bold) com.google.android.material.R.attr.colorOnSurface else com.google.android.material.R.attr.colorOnSurfaceVariant)); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(3), 0, dp(3)); parent.addView(this, LinearLayout.LayoutParams(-1, -2)) }
+    private fun card(parent: LinearLayout): MaterialCardView = MaterialCardView(this).apply { radius = dp(16).toFloat(); cardElevation = 0f; strokeWidth = dp(1); setStrokeColor(resolveColor(com.google.android.material.R.attr.colorOutlineVariant)); setCardBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface)); val inner = LinearLayout(this@ImageStudioActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)) }; addView(inner); parent.addView(this, marginParams(bottom = 10)); tag = inner }
+    private fun card(parent: MaterialCardView): LinearLayout = parent.tag as LinearLayout
+    private fun marginParams(bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }
+    private fun resolveColor(attr: Int): Int { val a = theme.obtainStyledAttributes(intArrayOf(attr)); val c = a.getColor(0, 0xffeeeeee.toInt()); a.recycle(); return c }
+    private fun formatBytes(n: Long) = String.format(Locale.US, "%.2f GB", n / 1073741824.0)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    override fun onDestroy() { generationJob?.cancel(); if (contextHandle != 0L && !stageBusy) engine.nativeRelease(contextHandle); super.onDestroy() }
 }
