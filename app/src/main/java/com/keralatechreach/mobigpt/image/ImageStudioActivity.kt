@@ -302,7 +302,7 @@ class ImageStudioActivity : AppCompatActivity() {
                         contextHandle = 0L
                         contextModelPath = ""
                         if (oldHandle != 0L) engine.nativeRelease(oldHandle)
-                        contextHandle = engine.nativeCreateContext(model.path, max(1, Runtime.getRuntime().availableProcessors() - 2))
+                        contextHandle = engine.nativeCreateContext(model.path, minOf(4, max(1, Runtime.getRuntime().availableProcessors() - 2)))
                         contextModelPath = model.path
                     }
                     try {
