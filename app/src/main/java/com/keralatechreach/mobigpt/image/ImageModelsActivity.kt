@@ -19,6 +19,7 @@ import java.util.Locale
 class ImageModelsActivity : AppCompatActivity() {
     private lateinit var repository: ImageModelRepository
     private lateinit var list: LinearLayout
+    private lateinit var catalog: LinearLayout
     private lateinit var operationCard: LinearLayout
     private lateinit var operationTitle: TextView
     private lateinit var operationDetail: TextView
@@ -38,34 +39,32 @@ class ImageModelsActivity : AppCompatActivity() {
         operationCard = card(list); operationTitle = text(operationCard, "No active operation", 15f, true); operationDetail = text(operationCard, "Download and import status will appear here.", 12f, false)
         operationProgress = LinearProgressIndicator(this).apply { visibility = View.GONE; max = 100 }; operationCard.addView(operationProgress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
         errorCard = card(list); text(errorCard, "ERROR DETAILS", 11f, true); errorText = text(errorCard, "", 12f, false); errorCard.visibility = View.GONE
+        catalog = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(catalog, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun renderModels() {
-        list.removeAllViews()
-        text(list, "Manage offline image models", 20f, true)
-        text(list, "Downloads are stored privately in MobiGPT. Files are verified before installation.", 13f, false)
-        list.addView(operationCard, params(12)); list.addView(errorCard, params(12))
-        text(list, "INSTALLED MODELS", 11f, true)
+        text(catalog, "INSTALLED MODELS", 11f, true)
         val installed = repository.installed()
-        if (installed.isEmpty()) text(list, "No models installed yet. Download one below or import a GGUF file.", 13f, false)
+        if (installed.isEmpty()) text(catalog, "No models installed yet. Download one below or import a GGUF file.", 13f, false)
         installed.forEach { model ->
-            val c = card(list); text(c, model.name, 15f, true); text(c, "${formatBytes(model.bytes)} · GGUF · Stored on this device", 12f, false)
+            val c = card(catalog); text(c, model.name, 15f, true); text(c, "${formatBytes(model.bytes)} · GGUF · Stored on this device", 12f, false)
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             actions.addView(MaterialButton(this).apply { text = "Use model"; setOnClickListener { getSharedPreferences("image_studio", MODE_PRIVATE).edit().putString("selected_model_path", model.path).apply(); setResult(RESULT_OK, Intent().putExtra("selected_model_path", model.path)); finish() } }, LinearLayout.LayoutParams(0, -2, 1f))
             actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Delete"; setOnClickListener { confirmDelete(model) } })
             c.addView(actions)
         }
-        text(list, "AVAILABLE DOWNLOADS", 11f, true)
+        text(catalog, "AVAILABLE DOWNLOADS", 11f, true)
         ImageModelCatalog.models.forEach { spec ->
             val exists = installed.any { it.name == "${spec.id}.gguf" }
-            val c = card(list); text(c, spec.title, 16f, true); text(c, "${spec.size} · ${spec.ramGb} GB+ RAM recommended", 12f, false); text(c, spec.note, 12f, false); text(c, "Source: Hugging Face · CreativeML OpenRAIL-M", 11f, false)
+            val c = card(catalog); text(c, spec.title, 16f, true); text(c, "${spec.size} · ${spec.ramGb} GB+ RAM recommended", 12f, false); text(c, spec.note, 12f, false); text(c, "Source: Hugging Face · CreativeML OpenRAIL-M", 11f, false)
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             actions.addView(MaterialButton(this).apply { text = if (exists) "Installed" else "Download model"; isEnabled = !exists && !activeDownload; setOnClickListener { confirmLicence(spec) } }, LinearLayout.LayoutParams(0, -2, 1f))
             actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Model card"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.licenseUrl))) } })
             c.addView(actions)
         }
-        text(list, "IMPORT CUSTOM MODEL", 11f, true)
-        val c = card(list); text(c, "Have your own GGUF model?", 15f, true); text(c, "Import a compatible .gguf file. Other formats are not supported by this engine.", 12f, false)
+        text(catalog, "IMPORT CUSTOM MODEL", 11f, true)
+        val c = card(catalog); text(c, "Have your own GGUF model?", 15f, true); text(c, "Import a compatible .gguf file. Other formats are not supported by this engine.", 12f, false)
         c.addView(MaterialButton(this).apply { text = "Import GGUF model"; isEnabled = !activeDownload; setOnClickListener { importPicker.launch(arrayOf("application/octet-stream", "application/gguf")) } })
     }
 
