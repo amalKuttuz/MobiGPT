@@ -42,6 +42,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var statusDetail: TextView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var generateButton: MaterialButton
+    private lateinit var manageModelsButton: MaterialButton
     private lateinit var preview: ImageView
     private lateinit var modelName: TextView
     private lateinit var modelMeta: TextView
@@ -112,11 +113,11 @@ class ImageStudioActivity : AppCompatActivity() {
         modelMeta = text(modelInfo, "Download or import a model to begin", 12f, false)
         modelState = text(modelInfo, "Not ready", 12f, false)
         modelRow.addView(modelInfo)
-        val manage = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Manage"
-            setOnClickListener { modelsLauncher.launch(Intent(this@ImageStudioActivity, ImageModelsActivity::class.java)) }
+        manageModelsButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Manage models"
+            setOnClickListener { if (!stageBusy) modelsLauncher.launch(Intent(this@ImageStudioActivity, ImageModelsActivity::class.java)) }
         }
-        modelRow.addView(manage)
+        modelRow.addView(manageModelsButton)
 
         text(content, "Prompt", 15f, true)
         prompt = field("Describe the image you want to create", 4)
@@ -216,6 +217,7 @@ class ImageStudioActivity : AppCompatActivity() {
         if (memory.availMem < 2200L * 1024L * 1024L) { showError("Not enough free memory", IllegalStateException("Only ${formatBytes(memory.availMem)} RAM is currently available. Close other apps or unload the chat model and retry.")); return }
         val stepsValue = steps.text?.toString()?.toIntOrNull()?.coerceIn(4, 8) ?: 6
         val seedValue = seed.text?.toString()?.toLongOrNull() ?: -1L
+        val negativeText = negative.text?.toString().orEmpty()
         generationJob = lifecycleScope.launch {
             setBusy(true)
             try {
@@ -228,7 +230,7 @@ class ImageStudioActivity : AppCompatActivity() {
                         check(handle != 0L) { "Native engine returned an empty model context. Check device compatibility and model integrity." }
                         contextHandle = handle; contextModelPath = model.path
                     }
-                    engine.nativeGenerate(contextHandle, promptText, negative.text?.toString().orEmpty(), 512, 512, stepsValue, 1.5f, seedValue,
+                    engine.nativeGenerate(contextHandle, promptText, negativeText, 512, 512, stepsValue, 1.5f, seedValue,
                         object : StableDiffusionEngine.ProgressListener {
                             override fun onProgress(stage: String, completed: Int, total: Int) {
                                 runOnUiThread {
@@ -243,13 +245,16 @@ class ImageStudioActivity : AppCompatActivity() {
                 (preview.tag as? MaterialButton)?.isEnabled = true
                 val saved = saveToGallery(image)
                 showStatus("Generation complete", if (saved != null) "Image saved to Pictures/MobiGPT." else "Image created, but gallery saving failed. Use Save image to retry.", 100, false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                showStatus("Generation cancelled", "The generation was stopped. You can edit the prompt and try again.", null, false)
             } catch (e: Exception) {
-                if (e !is kotlinx.coroutines.CancellationException) showError("Image generation failed", e)
+                showError("Image generation failed", e)
             } finally { setBusy(false) }
         }
     }
     private fun setBusy(value: Boolean) {
         stageBusy = value
+        manageModelsButton.isEnabled = !value
         prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
         generateButton.isEnabled = !value && selected != null && StableDiffusionEngine.isAvailable
         (generateButton.tag as? View)?.visibility = if (value) View.VISIBLE else View.GONE
