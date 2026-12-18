@@ -113,7 +113,9 @@ class ImageStudioViewModel : ViewModel() {
             // Release after the blocking native call has returned, avoiding a JNI use-after-free.
             val handle = contextHandle
             contextHandle = 0L
-            viewModelScope.launch(Dispatchers.IO) { runCatching { engine.nativeRelease(handle) } }
+            generationJob?.invokeOnCompletion {
+                Thread({ runCatching { engine.nativeRelease(handle) } }, "MobiGPT-image-release").start()
+            } ?: Thread({ runCatching { engine.nativeRelease(handle) } }, "MobiGPT-image-release").start()
         }
         super.onCleared()
     }
