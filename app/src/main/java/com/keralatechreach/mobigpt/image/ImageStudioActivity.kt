@@ -63,6 +63,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var stepsLabel: TextView
     private lateinit var generationInfo: TextView
     private lateinit var generationSpinner: ProgressBar
+    private lateinit var assistantRow: LinearLayout
     private lateinit var emptyState: View
     private var selected: ImageModelRepository.Installed? = null
     private var lastRenderedBitmap: Bitmap? = null
@@ -190,7 +191,7 @@ class ImageStudioActivity : AppCompatActivity() {
         }
         intro.addView(introTitle)
         val introSubtitle = TextView(this).apply {
-            text = "Describe your image. It is generated locally on this device."
+            text = "Your images are created locally on this device."
             textSize = 13f
             gravity = Gravity.CENTER
             setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
@@ -218,7 +219,7 @@ class ImageStudioActivity : AppCompatActivity() {
         conversation.addView(userRow, marginParams(bottom = 14))
 
         // Assistant response: status and image are one continuous chat message.
-        val assistantRow = LinearLayout(this).apply {
+        assistantRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
         }
@@ -314,6 +315,7 @@ class ImageStudioActivity : AppCompatActivity() {
         assistantContent.addView(resultActions)
         preview.tag = save
         assistantRow.addView(assistantContent)
+        assistantRow.visibility = View.GONE
         conversation.addView(assistantRow, marginParams(bottom = 12))
 
         // Compact fixed composer. Advanced controls expand only on request.
@@ -337,35 +339,38 @@ class ImageStudioActivity : AppCompatActivity() {
             setPadding(dp(12), dp(5), dp(8), dp(5))
         }
         composerCard.addView(composerInner)
-        prompt = field("Message Image Studio…", 2).apply {
+        prompt = field("Describe your image…", 2).apply {
             minLines = 1
             maxLines = 5
             setPadding(dp(2), dp(7), dp(2), dp(5))
             background = null
         }
-        composerInner.addView(promptLayout("Describe your image", prompt))
+        composerInner.addView(prompt)
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         optionsToggle = MaterialButton(this).apply {
-            text = "＋ Options"
+            text = "Options"
             minWidth = 0
             insetTop = 0
             insetBottom = 0
+            backgroundTintList = android.content.res.ColorStateList.valueOf(resolveColor(com.google.android.material.R.attr.colorSurfaceVariant))
+            setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface))
+            setIconResource(android.R.drawable.ic_menu_manage)
             setOnClickListener {
                 optionsPanel.visibility = if (optionsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                text = if (optionsPanel.visibility == View.VISIBLE) "− Options" else "＋ Options"
+                text = if (optionsPanel.visibility == View.VISIBLE) "Hide options" else "Options"
             }
         }
-        actionRow.addView(optionsToggle, LinearLayout.LayoutParams(0, dp(42), 1f))
+        actionRow.addView(optionsToggle, LinearLayout.LayoutParams(-2, dp(42)))
         generateButton = MaterialButton(this).apply {
             text = "Generate"
-            minWidth = dp(108)
+            minWidth = 0
             setIconResource(android.R.drawable.ic_menu_send)
             setOnClickListener { generate() }
         }
-        actionRow.addView(generateButton, LinearLayout.LayoutParams(-2, dp(42)))
+        actionRow.addView(generateButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(10) })
         composerInner.addView(actionRow)
 
         optionsPanel = LinearLayout(this).apply {
@@ -447,6 +452,10 @@ class ImageStudioActivity : AppCompatActivity() {
                     if (seed.text?.toString() != state.seed) seed.setText(state.seed)
                     showStatus(state.statusTitle, state.statusDetail, state.progressPercent, state.busy)
                     setBusy(state.busy)
+                    if (state.busy || state.bitmap != null || state.error != null) {
+                        assistantRow.visibility = View.VISIBLE
+                        emptyState.visibility = View.GONE
+                    }
                     if (state.prompt.isNotBlank() && (state.busy || state.bitmap != null)) {
                         promptBubble.text = state.prompt
                         promptBubble.visibility = View.VISIBLE
@@ -527,6 +536,10 @@ class ImageStudioActivity : AppCompatActivity() {
     }
     private fun setBusy(value: Boolean) {
         stageBusy = value
+        if (value) {
+            assistantRow.visibility = View.VISIBLE
+            emptyState.visibility = View.GONE
+        }
         manageModelsButton.isEnabled = !value
         prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
         generateButton.isEnabled = !value && selected != null && StableDiffusionEngine.isAvailable
@@ -544,6 +557,8 @@ class ImageStudioActivity : AppCompatActivity() {
         if (percent != null) progress.setProgressCompat(percent.coerceIn(0, 100), true)
     }
     private fun showError(title: String, error: Throwable) {
+        assistantRow.visibility = View.VISIBLE
+        emptyState.visibility = View.GONE
         val message = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
         showStatus(title, message, null, false)
         android.util.Log.e("ImageStudio", title, error)
