@@ -36,6 +36,8 @@ class ImageModelsActivity : AppCompatActivity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }
         page.addView(MaterialToolbar(this).apply { title = "Image Models"; setNavigationIcon(android.R.drawable.ic_media_previous); setNavigationOnClickListener { finish() }; setTitleTextColor(color(com.google.android.material.R.attr.colorOnSurface)); setBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }, LinearLayout.LayoutParams(-1, dp(56)))
         val scroll = ScrollView(this); list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(28)) }; scroll.addView(list); page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); setContentView(page)
+        text(list, "Manage offline image models", 20f, true)
+        text(list, "Download a built-in model once, then generate images offline. Import your own compatible GGUF files.", 13f, false)
         operationCard = card(list); operationTitle = text(operationCard, "No active operation", 15f, true); operationDetail = text(operationCard, "Download and import status will appear here.", 12f, false)
         operationProgress = LinearProgressIndicator(this).apply { visibility = View.GONE; max = 100 }; operationCard.addView(operationProgress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
         errorCard = card(list); text(errorCard, "ERROR DETAILS", 11f, true); errorText = text(errorCard, "", 12f, false); errorCard.visibility = View.GONE
@@ -44,6 +46,7 @@ class ImageModelsActivity : AppCompatActivity() {
     }
 
     private fun renderModels() {
+        catalog.removeAllViews()
         text(catalog, "INSTALLED MODELS", 11f, true)
         val installed = repository.installed()
         if (installed.isEmpty()) text(catalog, "No models installed yet. Download one below or import a GGUF file.", 13f, false)
