@@ -16,6 +16,9 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.text.Editable
+import android.text.TextWatcher
+import android.text.InputType
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -34,6 +37,8 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var promptInput: EditText
     private lateinit var negativeInput: EditText
+    private lateinit var stepsInput: EditText
+    private lateinit var seedInput: EditText
     private lateinit var imagePreview: ImageView
     private lateinit var generateButton: Button
     private lateinit var cancelButton: Button
@@ -88,6 +93,13 @@ class ImageStudioActivity : AppCompatActivity() {
             setText(promptInputText)
             isEnabled = !busy
         }
+        promptInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                promptInputText = s?.toString().orEmpty()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         root.addView(promptInput, matchWrap())
         addText("Negative prompt (optional)", 14f, false)
         negativeInput = EditText(this).apply {
@@ -96,7 +108,31 @@ class ImageStudioActivity : AppCompatActivity() {
             setText(negativePromptText)
             isEnabled = !busy
         }
+        negativeInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                negativePromptText = s?.toString().orEmpty()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         root.addView(negativeInput, matchWrap())
+
+        addText("Steps (4–8)", 14f, false)
+        stepsInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(steps.toString())
+            isEnabled = !busy
+            addTextChangedListener(simpleWatcher { steps = it.toIntOrNull()?.coerceIn(4, 8) ?: 6 })
+        }
+        root.addView(stepsInput, matchWrap())
+        addText("Seed (-1 for random)", 14f, false)
+        seedInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            setText(seed.toString())
+            isEnabled = !busy
+            addTextChangedListener(simpleWatcher { seed = it.toLongOrNull() ?: -1L })
+        }
+        root.addView(seedInput, matchWrap())
 
         addText("Selected model", 17f, true)
         addText(selected?.name ?: "Select or download a model below.", 13f, false)
@@ -219,10 +255,8 @@ class ImageStudioActivity : AppCompatActivity() {
             try {
                 repository.download(model) { message -> runOnUiThread { if (::status.isInitialized) status.text = message } }
                 setBusy(false, "Model downloaded and GGUF header verified.")
-                render()
             } catch (e: Exception) {
                 setBusy(false, "Download failed: ${e.message ?: "unknown error"}")
-                render()
             }
         }
     }
@@ -234,10 +268,8 @@ class ImageStudioActivity : AppCompatActivity() {
                 selected = repository.importGguf(uri)
                 resetEngineContext()
                 setBusy(false, "Custom GGUF model imported.")
-                render()
             } catch (e: Exception) {
                 setBusy(false, "Import failed: ${e.message ?: "unknown error"}")
-                render()
             }
         }
     }
@@ -246,6 +278,8 @@ class ImageStudioActivity : AppCompatActivity() {
         val model = selected ?: return
         promptInputText = promptInput.text?.toString().orEmpty().trim()
         negativePromptText = negativeInput.text?.toString().orEmpty().trim()
+        steps = stepsInput.text?.toString()?.toIntOrNull()?.coerceIn(4, 8) ?: 6
+        seed = seedInput.text?.toString()?.toLongOrNull() ?: -1L
         if (promptInputText.isBlank()) {
             status.text = "Enter a prompt first."
             return
@@ -339,6 +373,14 @@ class ImageStudioActivity : AppCompatActivity() {
         }
         root.addView(view, matchWrap())
         return view
+    }
+
+    private fun simpleWatcher(onChange: (String) -> Unit) = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            onChange(s?.toString().orEmpty())
+        }
+        override fun afterTextChanged(s: Editable?) {}
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
