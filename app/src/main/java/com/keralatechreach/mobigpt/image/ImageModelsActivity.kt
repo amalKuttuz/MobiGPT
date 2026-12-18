@@ -19,11 +19,11 @@ import java.util.Locale
 class ImageModelsActivity : AppCompatActivity() {
     private lateinit var repository: ImageModelRepository
     private lateinit var list: LinearLayout
-    private lateinit var operationCard: MaterialCardView
+    private lateinit var operationCard: LinearLayout
     private lateinit var operationTitle: TextView
     private lateinit var operationDetail: TextView
     private lateinit var operationProgress: LinearProgressIndicator
-    private lateinit var errorCard: MaterialCardView
+    private lateinit var errorCard: LinearLayout
     private lateinit var errorText: TextView
     private var activeDownload = false
 
@@ -33,7 +33,7 @@ class ImageModelsActivity : AppCompatActivity() {
 
     private fun build() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }
-        page.addView(MaterialToolbar(this).apply { title = "Image Models"; setNavigationIcon(com.google.android.material.R.drawable.material_ic_keyboard_arrow_left); setNavigationOnClickListener { finish() }; setTitleTextColor(color(com.google.android.material.R.attr.colorOnSurface)); setBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }, LinearLayout.LayoutParams(-1, dp(56)))
+        page.addView(MaterialToolbar(this).apply { title = "Image Models"; setNavigationIcon(android.R.drawable.ic_media_previous); setNavigationOnClickListener { finish() }; setTitleTextColor(color(com.google.android.material.R.attr.colorOnSurface)); setBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }, LinearLayout.LayoutParams(-1, dp(56)))
         val scroll = ScrollView(this); list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(28)) }; scroll.addView(list); page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); setContentView(page)
         operationCard = card(list); operationTitle = text(operationCard, "No active operation", 15f, true); operationDetail = text(operationCard, "Download and import status will appear here.", 12f, false)
         operationProgress = LinearProgressIndicator(this).apply { visibility = View.GONE; max = 100 }; operationCard.addView(operationProgress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
@@ -114,9 +114,12 @@ class ImageModelsActivity : AppCompatActivity() {
                 if (java.io.File(model.path).delete()) renderModels() else showError("Could not delete model", IllegalStateException("Android could not remove the model file."))
             }.show()
     }
-    private fun card(parent: LinearLayout): MaterialCardView = MaterialCardView(this).apply { radius = dp(16).toFloat(); cardElevation = 0f; strokeWidth = dp(1); setStrokeColor(color(com.google.android.material.R.attr.colorOutlineVariant)); setCardBackgroundColor(color(com.google.android.material.R.attr.colorSurface)); val inner = LinearLayout(this@ImageModelsActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)) }; addView(inner); tag = inner; parent.addView(this, params(10)) }
+    private fun card(parent: LinearLayout): LinearLayout {
+        val wrapper = MaterialCardView(this).apply { radius = dp(16).toFloat(); cardElevation = 0f; strokeWidth = dp(1); setStrokeColor(color(com.google.android.material.R.attr.colorOutlineVariant)); setCardBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        wrapper.addView(inner); parent.addView(wrapper, params(10)); return inner
+    }
     private fun text(parent: LinearLayout, s: String, size: Float, bold: Boolean): TextView = TextView(this).apply { text = s; textSize = size; setTextColor(color(if (bold) com.google.android.material.R.attr.colorOnSurface else com.google.android.material.R.attr.colorOnSurfaceVariant)); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(3), 0, dp(3)); parent.addView(this, LinearLayout.LayoutParams(-1, -2)) }
-    private fun text(parent: MaterialCardView, s: String, size: Float, bold: Boolean) = text(parent.tag as LinearLayout, s, size, bold)
     private fun params(bottom: Int) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }
     private fun color(attr: Int): Int { val a = theme.obtainStyledAttributes(intArrayOf(attr)); val c = a.getColor(0, 0xffeeeeee.toInt()); a.recycle(); return c }
     private fun formatBytes(n: Long) = String.format(Locale.US, "%.2f GB", n / 1073741824.0)
