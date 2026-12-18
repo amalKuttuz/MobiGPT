@@ -61,7 +61,7 @@ class ImageModelsActivity : AppCompatActivity() {
         text(catalog, "AVAILABLE DOWNLOADS", 11f, true)
         ImageModelCatalog.models.forEach { spec ->
             val exists = installed.any { it.name == "${spec.id}.gguf" }
-            val c = card(catalog); text(c, spec.title, 16f, true); text(c, "${spec.size} · ${spec.ramGb} GB+ RAM recommended", 12f, false); text(c, spec.note, 12f, false); text(c, "Source: Hugging Face · CreativeML OpenRAIL-M", 11f, false)
+            val c = card(catalog); text(c, spec.title, 16f, true); text(c, "${spec.size} · ${spec.ramGb} GB+ RAM recommended", 12f, false); text(c, spec.note, 12f, false); text(c, "Source: Hugging Face · Review the model card and licence before downloading.\nNew model profile · Native runtime compatibility still needs device testing.", 11f, false)
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             actions.addView(MaterialButton(this).apply { text = if (exists) "Installed" else "Download model"; isEnabled = !exists && !activeDownload; setOnClickListener { confirmLicence(spec) } }, LinearLayout.LayoutParams(0, -2, 1f))
             actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Model card"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.licenseUrl))) } })
@@ -74,7 +74,7 @@ class ImageModelsActivity : AppCompatActivity() {
 
     private fun confirmLicence(spec: ImageModelSpec) {
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Review model licence")
-            .setMessage("This model is distributed under CreativeML OpenRAIL-M. Review its model card and restrictions before downloading.")
+            .setMessage("Review the model card and applicable licence/restrictions before downloading. This model's profile has not yet been runtime-verified on your device.")
             .setNegativeButton("Cancel", null).setNeutralButton("Open model card") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.licenseUrl))) }
             .setPositiveButton("Agree & download") { _, _ -> startDownload(spec) }.show()
     }
