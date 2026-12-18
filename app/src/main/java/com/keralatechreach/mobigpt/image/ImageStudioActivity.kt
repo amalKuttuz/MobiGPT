@@ -85,7 +85,7 @@ class ImageStudioActivity : AppCompatActivity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface)) }
         val toolbar = MaterialToolbar(this).apply {
             title = "Image Studio"
-            setNavigationIcon(com.google.android.material.R.drawable.material_ic_keyboard_arrow_left)
+            setNavigationIcon(android.R.drawable.ic_media_previous)
             setNavigationOnClickListener { finish() }
             setTitleTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface))
             setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
@@ -279,8 +279,11 @@ class ImageStudioActivity : AppCompatActivity() {
     private fun promptLayout(hint: String, input: TextInputEditText) = TextInputLayout(this).apply { this.hint = hint; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE; addView(input, ViewGroup.LayoutParams(-1, -2)) }
     private fun label(s: String) = TextView(this).apply { text = s; textSize = 12f; setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant)); setPadding(0, dp(8), 0, dp(4)) }
     private fun text(parent: LinearLayout, s: String, size: Float, bold: Boolean): TextView = TextView(this).apply { text = s; textSize = size; setTextColor(resolveColor(if (bold) com.google.android.material.R.attr.colorOnSurface else com.google.android.material.R.attr.colorOnSurfaceVariant)); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(3), 0, dp(3)); parent.addView(this, LinearLayout.LayoutParams(-1, -2)) }
-    private fun card(parent: LinearLayout): MaterialCardView = MaterialCardView(this).apply { radius = dp(16).toFloat(); cardElevation = 0f; strokeWidth = dp(1); setStrokeColor(resolveColor(com.google.android.material.R.attr.colorOutlineVariant)); setCardBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface)); val inner = LinearLayout(this@ImageStudioActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)) }; addView(inner); parent.addView(this, marginParams(bottom = 10)); tag = inner }
-    private fun card(parent: MaterialCardView): LinearLayout = parent.tag as LinearLayout
+    private fun card(parent: LinearLayout): LinearLayout {
+        val wrapper = MaterialCardView(this).apply { radius = dp(16).toFloat(); cardElevation = 0f; strokeWidth = dp(1); setStrokeColor(resolveColor(com.google.android.material.R.attr.colorOutlineVariant)); setCardBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface)) }
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)) }
+        wrapper.addView(inner); parent.addView(wrapper, marginParams(bottom = 10)); return inner
+    }
     private fun marginParams(bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }
     private fun resolveColor(attr: Int): Int { val a = theme.obtainStyledAttributes(intArrayOf(attr)); val c = a.getColor(0, 0xffeeeeee.toInt()); a.recycle(); return c }
     private fun formatBytes(n: Long) = String.format(Locale.US, "%.2f GB", n / 1073741824.0)
