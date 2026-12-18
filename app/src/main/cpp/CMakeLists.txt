@@ -35,7 +35,7 @@ if(ANDROID AND (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64
         set(SD_FFMPEG_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/stable-diffusion.cpp/src/dgl/ops/ffmpeg_process.cpp")
         file(READ "${SD_FFMPEG_SOURCE}" SD_FFMPEG_CONTENT)
         set(SD_FFMPEG_POSIX_BLOCK "#else\n    class FFmpegProcess {")
-        set(SD_FFMPEG_ANDROID_BLOCK "#elif defined(__ANDROID__)\n    class FFmpegProcess {\n    public:\n        void start(const std::filesystem::path&, const std::vector<std::filesystem::path>&, const ProcessPipe&, const ProcessPipe&, const ProcessPipe&) {\n            throw std::runtime_error(\"FFmpeg subprocess conversion is unavailable on Android\");\n        }\n        bool wait(int& exit_code) { exit_code = -1; return true; }\n        void stop() noexcept {}\n    };\n#else\n    class FFmpegProcess {")
+        set(SD_FFMPEG_ANDROID_BLOCK "#elif defined(__ANDROID__)\n    class FFmpegProcess {\n    public:\n        void start(const std::filesystem::path&, const std::vector<std::filesystem::path>&, const ProcessPipe&, const ProcessPipe&, const ProcessPipe&) {\n            throw std::runtime_error(\"FFmpeg subprocess conversion is unavailable on Android\");\n        }\n        bool wait(int& exit_code) { exit_code = -1; return true; }\n        void stop() noexcept {}\n    };\n    static size_t pipe_read(NativePipe, void*, size_t) { return 0; }\n    static size_t pipe_write(NativePipe, const void*, size_t) { return 0; }\n#else\n    class FFmpegProcess {")
         string(FIND "${SD_FFMPEG_CONTENT}" "${SD_FFMPEG_POSIX_BLOCK}" SD_FFMPEG_BLOCK_POS)
         if(SD_FFMPEG_BLOCK_POS LESS 0)
             message(FATAL_ERROR "Could not locate FFmpeg POSIX process block for Android compatibility patch")
