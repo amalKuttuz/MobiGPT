@@ -33,21 +33,25 @@ class ImageStudioViewModel : ViewModel() {
     private var contextHandle = 0L
     private var contextModelPath = ""
     private var generationJob: Job? = null
+    private var autoSavePending = false
+
+    fun clearError() { mutableState.value = mutableState.value.copy(error = null) }
+    fun claimAutoSave(): Boolean { if (!autoSavePending) return false; autoSavePending = false; return true }
 
     fun updatePrompt(value: String) { mutableState.value = mutableState.value.copy(prompt = value) }
     fun updateNegativePrompt(value: String) { mutableState.value = mutableState.value.copy(negativePrompt = value) }
     fun updateSteps(value: String) { mutableState.value = mutableState.value.copy(steps = value) }
     fun updateSeed(value: String) { mutableState.value = mutableState.value.copy(seed = value) }
 
-    fun generate(modelPath: String, onFinished: (String?) -> Unit) {
+    fun generate(modelPath: String) {
         if (mutableState.value.busy) return
         val input = mutableState.value
         val promptText = input.prompt.trim()
         if (promptText.isBlank()) {
             mutableState.value = input.copy(statusTitle = "Prompt is required", statusDetail = "Enter an image description before generating.", error = "Enter an image description.")
-            onFinished("Enter an image description.")
             return
         }
+        autoSavePending = false
         generationJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 busy = true, statusTitle = "Loading model into memory",
@@ -82,15 +86,14 @@ class ImageStudioViewModel : ViewModel() {
                     )
                 }
                 val image = bitmap ?: error("The native image engine returned no image. Review the device log and confirm the GGUF model is supported.")
+                autoSavePending = true
                 mutableState.value = mutableState.value.copy(bitmap = image, statusTitle = "Generation complete", statusDetail = "Image generated successfully.", progressPercent = 100)
-                onFinished(null)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 mutableState.value = mutableState.value.copy(statusTitle = "Generation cancelled", statusDetail = "The generation was stopped. You can try again.", progressPercent = null)
                 throw e
             } catch (e: Exception) {
                 val message = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                 mutableState.value = mutableState.value.copy(statusTitle = "Image generation failed", statusDetail = message, progressPercent = null, error = message)
-                onFinished(message)
             } finally {
                 mutableState.value = mutableState.value.copy(busy = false)
             }
