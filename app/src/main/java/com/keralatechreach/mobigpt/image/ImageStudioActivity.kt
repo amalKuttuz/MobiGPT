@@ -49,6 +49,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private var contextModelPath = ""
     private var busy = false
     private var generationJob: Job? = null
+    private var contextReleaseJob: Job? = null
     private var steps = 6
     private var seed = -1L
 
@@ -294,9 +295,13 @@ class ImageStudioActivity : AppCompatActivity() {
         setBusy(true, "Loading model and generating offline…")
         generationJob = lifecycleScope.launch {
             try {
+                contextReleaseJob?.join()
                 val bitmap = withContext(Dispatchers.IO) {
                     if (contextHandle == 0L || contextModelPath != model.path) {
-                        resetEngineContext()
+                        val oldHandle = contextHandle
+                        contextHandle = 0L
+                        contextModelPath = ""
+                        if (oldHandle != 0L) engine.nativeRelease(oldHandle)
                         contextHandle = engine.nativeCreateContext(model.path, max(1, Runtime.getRuntime().availableProcessors() - 2))
                         contextModelPath = model.path
                     }
@@ -335,7 +340,7 @@ class ImageStudioActivity : AppCompatActivity() {
             val old = contextHandle
             contextHandle = 0L
             contextModelPath = ""
-            lifecycleScope.launch(Dispatchers.IO) { engine.nativeRelease(old) }
+            contextReleaseJob = lifecycleScope.launch(Dispatchers.IO) { engine.nativeRelease(old) }
         }
     }
 
