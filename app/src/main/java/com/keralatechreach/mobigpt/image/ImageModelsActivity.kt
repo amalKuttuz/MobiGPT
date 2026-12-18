@@ -39,7 +39,7 @@ class ImageModelsActivity : AppCompatActivity() {
         text(list, "Manage offline image models", 20f, true)
         text(list, "Download a built-in model once, then generate images offline. Import your own compatible GGUF files.", 13f, false)
         operationCard = card(list); operationTitle = text(operationCard, "No active operation", 15f, true); operationDetail = text(operationCard, "Download and import status will appear here.", 12f, false)
-        operationProgress = LinearProgressIndicator(this).apply { visibility = View.GONE; max = 100 }; operationCard.addView(operationProgress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
+        operationProgress = LinearProgressIndicator(this).apply { visibility = View.GONE; max = 100 }; operationCard.addView(operationProgress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) }); operationCard.visibility = View.GONE
         errorCard = card(list); text(errorCard, "ERROR DETAILS", 11f, true); errorText = text(errorCard, "", 12f, false); errorCard.visibility = View.GONE
         catalog = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         list.addView(catalog, LinearLayout.LayoutParams(-1, -2))
