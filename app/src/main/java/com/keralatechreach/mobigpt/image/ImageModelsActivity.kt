@@ -1,0 +1,124 @@
+package com.keralatechreach.mobigpt.image
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class ImageModelsActivity : AppCompatActivity() {
+    private lateinit var repository: ImageModelRepository
+    private lateinit var list: LinearLayout
+    private lateinit var operationCard: MaterialCardView
+    private lateinit var operationTitle: TextView
+    private lateinit var operationDetail: TextView
+    private lateinit var operationProgress: LinearProgressIndicator
+    private lateinit var errorCard: MaterialCardView
+    private lateinit var errorText: TextView
+    private var activeDownload = false
+
+    private val importPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importModel(uri) }
+
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); repository = ImageModelRepository(this); build(); renderModels() }
+
+    private fun build() {
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }
+        page.addView(MaterialToolbar(this).apply { title = "Image Models"; setNavigationIcon(com.google.android.material.R.drawable.material_ic_keyboard_arrow_left); setNavigationOnClickListener { finish() }; setTitleTextColor(color(com.google.android.material.R.attr.colorOnSurface)); setBackgroundColor(color(com.google.android.material.R.attr.colorSurface)) }, LinearLayout.LayoutParams(-1, dp(56)))
+        val scroll = ScrollView(this); list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(28)) }; scroll.addView(list); page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); setContentView(page)
+        operationCard = card(list); operationTitle = text(operationCard, "No active operation", 15f, true); operationDetail = text(operationCard, "Download and import status will appear here.", 12f, false)
+        operationProgress = LinearProgressIndicator(this).apply { visibility = View.GONE; max = 100 }; operationCard.addView(operationProgress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
+        errorCard = card(list); text(errorCard, "ERROR DETAILS", 11f, true); errorText = text(errorCard, "", 12f, false); errorCard.visibility = View.GONE
+    }
+
+    private fun renderModels() {
+        list.removeAllViews()
+        text(list, "Manage offline image models", 20f, true)
+        text(list, "Downloads are stored privately in MobiGPT. Files are verified before installation.", 13f, false)
+        list.addView(operationCard, params(12)); list.addView(errorCard, params(12))
+        text(list, "INSTALLED MODELS", 11f, true)
+        val installed = repository.installed()
+        if (installed.isEmpty()) text(list, "No models installed yet. Download one below or import a GGUF file.", 13f, false)
+        installed.forEach { model ->
+            val c = card(list); text(c, model.name, 15f, true); text(c, "${formatBytes(model.bytes)} · GGUF · Stored on this device", 12f, false)
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            actions.addView(MaterialButton(this).apply { text = "Use model"; setOnClickListener { getSharedPreferences("image_studio", MODE_PRIVATE).edit().putString("selected_model_path", model.path).apply(); setResult(RESULT_OK, Intent().putExtra("selected_model_path", model.path)); finish() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Delete"; setOnClickListener { confirmDelete(model) } })
+            c.addView(actions)
+        }
+        text(list, "AVAILABLE DOWNLOADS", 11f, true)
+        ImageModelCatalog.models.forEach { spec ->
+            val exists = installed.any { it.name == "${spec.id}.gguf" }
+            val c = card(list); text(c, spec.title, 16f, true); text(c, "${spec.size} · ${spec.ramGb} GB+ RAM recommended", 12f, false); text(c, spec.note, 12f, false); text(c, "Source: Hugging Face · CreativeML OpenRAIL-M", 11f, false)
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            actions.addView(MaterialButton(this).apply { text = if (exists) "Installed" else "Download model"; isEnabled = !exists && !activeDownload; setOnClickListener { confirmLicence(spec) } }, LinearLayout.LayoutParams(0, -2, 1f))
+            actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Model card"; setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.licenseUrl))) } })
+            c.addView(actions)
+        }
+        text(list, "IMPORT CUSTOM MODEL", 11f, true)
+        val c = card(list); text(c, "Have your own GGUF model?", 15f, true); text(c, "Import a compatible .gguf file. Other formats are not supported by this engine.", 12f, false)
+        c.addView(MaterialButton(this).apply { text = "Import GGUF model"; isEnabled = !activeDownload; setOnClickListener { importPicker.launch(arrayOf("application/octet-stream", "application/gguf")) } })
+    }
+
+    private fun confirmLicence(spec: ImageModelSpec) {
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Review model licence")
+            .setMessage("This model is distributed under CreativeML OpenRAIL-M. Review its model card and restrictions before downloading.")
+            .setNegativeButton("Cancel", null).setNeutralButton("Open model card") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spec.licenseUrl))) }
+            .setPositiveButton("Agree & download") { _, _ -> startDownload(spec) }.show()
+    }
+    private fun startDownload(spec: ImageModelSpec) {
+        if (activeDownload) return
+        activeDownload = true; errorCard.visibility = View.GONE; operationCard.visibility = View.VISIBLE
+        operationTitle.text = "Connecting to Hugging Face"; operationDetail.text = "Checking file size and available storage…"; operationProgress.isIndeterminate = true; operationProgress.visibility = View.VISIBLE
+        renderModels()
+        lifecycleScope.launch {
+            try {
+                repository.download(spec) { p -> runOnUiThread {
+                    operationTitle.text = "Downloading ${spec.title}"; operationProgress.isIndeterminate = false
+                    operationProgress.setProgressCompat(p.percent, true)
+                    operationDetail.text = "${formatBytes(p.downloaded)} / ${formatBytes(p.total)} · ${p.speedText} · ${p.percent}%"
+                } }
+                operationTitle.text = "Verifying and installing model"; operationDetail.text = "Download finished. Checking GGUF header and SHA-256…"
+                operationProgress.isIndeterminate = true
+                operationTitle.text = "Model installed and verified"; operationDetail.text = "${spec.title} is ready for offline generation."
+                operationProgress.isIndeterminate = false; operationProgress.setProgressCompat(100, true)
+            } catch (e: Exception) { showError("Model download failed", e) }
+            finally { activeDownload = false; renderModels() }
+        }
+    }
+    private fun importModel(uri: Uri) {
+        activeDownload = true; operationCard.visibility = View.VISIBLE; operationTitle.text = "Importing custom model"; operationDetail.text = "Copying file and checking GGUF header…"; operationProgress.visibility = View.VISIBLE; operationProgress.isIndeterminate = true
+        lifecycleScope.launch { try {
+            val model = repository.importGguf(uri); operationTitle.text = "Import complete"; operationDetail.text = "${model.name} · ${formatBytes(model.bytes)}"; operationProgress.visibility = View.GONE
+        } catch (e: Exception) { showError("Model import failed", e) } finally { activeDownload = false; renderModels() } }
+    }
+    private fun showError(title: String, e: Throwable) {
+        val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+        android.util.Log.e("ImageModels", title, e); errorCard.visibility = View.VISIBLE; errorText.text = "$title\n$detail"
+        operationTitle.text = title; operationDetail.text = "The operation did not complete. Review the error details below."; operationProgress.visibility = View.GONE
+        com.google.android.material.snackbar.Snackbar.make(findViewById(android.R.id.content), "$title: $detail", com.google.android.material.snackbar.Snackbar.LENGTH_LONG).setAction("Details") { androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title).setMessage(detail).setPositiveButton("OK", null).show() }.show()
+    }
+    private fun confirmDelete(model: ImageModelRepository.Installed) {
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Delete model?").setMessage("Delete ${model.name} from this device?")
+            .setNegativeButton("Keep", null).setPositiveButton("Delete") { _, _ ->
+                if (getSharedPreferences("image_studio", MODE_PRIVATE).getString("selected_model_path", null) == model.path) getSharedPreferences("image_studio", MODE_PRIVATE).edit().remove("selected_model_path").apply()
+                if (java.io.File(model.path).delete()) renderModels() else showError("Could not delete model", IllegalStateException("Android could not remove the model file."))
+            }.show()
+    }
+    private fun card(parent: LinearLayout): MaterialCardView = MaterialCardView(this).apply { radius = dp(16).toFloat(); cardElevation = 0f; strokeWidth = dp(1); setStrokeColor(color(com.google.android.material.R.attr.colorOutlineVariant)); setCardBackgroundColor(color(com.google.android.material.R.attr.colorSurface)); val inner = LinearLayout(this@ImageModelsActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)) }; addView(inner); tag = inner; parent.addView(this, params(10)) }
+    private fun text(parent: LinearLayout, s: String, size: Float, bold: Boolean): TextView = TextView(this).apply { text = s; textSize = size; setTextColor(color(if (bold) com.google.android.material.R.attr.colorOnSurface else com.google.android.material.R.attr.colorOnSurfaceVariant)); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(3), 0, dp(3)); parent.addView(this, LinearLayout.LayoutParams(-1, -2)) }
+    private fun text(parent: MaterialCardView, s: String, size: Float, bold: Boolean) = text(parent.tag as LinearLayout, s, size, bold)
+    private fun params(bottom: Int) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }
+    private fun color(attr: Int): Int { val a = theme.obtainStyledAttributes(intArrayOf(attr)); val c = a.getColor(0, 0xffeeeeee.toInt()); a.recycle(); return c }
+    private fun formatBytes(n: Long) = String.format(Locale.US, "%.2f GB", n / 1073741824.0)
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+}
