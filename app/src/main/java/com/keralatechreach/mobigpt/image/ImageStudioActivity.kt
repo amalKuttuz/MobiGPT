@@ -222,7 +222,7 @@ class ImageStudioActivity : AppCompatActivity() {
         }
         composerInner.addView(promptLayout("Describe your image", prompt))
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        optionsToggle = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
+        optionsToggle = MaterialButton(this).apply {
             text = "＋ Options"
             setOnClickListener {
                 optionsPanel.visibility = if (optionsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
