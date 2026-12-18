@@ -85,9 +85,16 @@ class ImageModelsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 repository.download(spec) { p -> runOnUiThread {
-                    operationTitle.text = "Downloading ${spec.title}"; operationProgress.isIndeterminate = false
-                    operationProgress.setProgressCompat(p.percent, true)
-                    operationDetail.text = "${formatBytes(p.downloaded)} / ${formatBytes(p.total)} · ${p.speedText} · ${p.percent}%"
+                    when (p.stage) {
+                        "verifying" -> { operationTitle.text = "Verifying model file"; operationDetail.text = "Checking GGUF format and SHA-256 integrity…"; operationProgress.isIndeterminate = true }
+                        "installing" -> { operationTitle.text = "Installing model"; operationDetail.text = "Moving the verified model into private storage…"; operationProgress.isIndeterminate = true }
+                        else -> {
+                            operationTitle.text = "Downloading ${spec.title}"
+                            operationProgress.isIndeterminate = false
+                            operationProgress.setProgressCompat(p.percent, true)
+                            operationDetail.text = "${formatBytes(p.downloaded)} / ${formatBytes(p.total)} · ${p.speedText} · ${p.percent}%"
+                        }
+                    }
                 } }
                 operationTitle.text = "Verifying and installing model"; operationDetail.text = "Download finished. Checking GGUF header and SHA-256…"
                 operationProgress.isIndeterminate = true
