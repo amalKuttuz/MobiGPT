@@ -17,6 +17,10 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.text.InputType
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.collect
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
@@ -34,6 +38,7 @@ import kotlin.math.max
 
 class ImageStudioActivity : AppCompatActivity() {
     private lateinit var repository: ImageModelRepository
+    private val studioViewModel: ImageStudioViewModel by viewModels()
     private lateinit var prompt: TextInputEditText
     private lateinit var negative: TextInputEditText
     private lateinit var steps: TextInputEditText
@@ -49,10 +54,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var modelMeta: TextView
     private lateinit var modelState: TextView
     private var selected: ImageModelRepository.Installed? = null
-    private val engine = StableDiffusionEngine()
-    private var contextHandle = 0L
-    private var contextModelPath = ""
-    private var generationJob: Job? = null
+    private var lastRenderedBitmap: Bitmap? = null
     private var lastBitmap: Bitmap? = null
     private var stageBusy = false
 
@@ -81,6 +83,7 @@ class ImageStudioActivity : AppCompatActivity() {
         loadSelection()
         buildScreen()
         updateModelCard()
+        bindState()
     }
 
     private fun buildScreen() {
@@ -158,7 +161,7 @@ class ImageStudioActivity : AppCompatActivity() {
         val cancel = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Cancel generation"
             visibility = View.GONE
-            setOnClickListener { generationJob?.cancel(); if (contextHandle != 0L) engine.nativeCancel(contextHandle); showStatus("Cancelling", "Stopping the native generation safely…", null, true) }
+            setOnClickListener { studioViewModel.cancel() }
         }
         content.addView(cancel, marginParams(bottom = 14))
         generateButton.tag = cancel
@@ -183,6 +186,46 @@ class ImageStudioActivity : AppCompatActivity() {
         preview.tag = save
         text(content, "Tip: first generation can take longer while the model is loaded into memory.", 12f, false)
         updateGenerateEnabled()
+    }
+
+    private fun bindState() {
+        prompt.addTextChangedListener(watcher { studioViewModel.updatePrompt(it) })
+        negative.addTextChangedListener(watcher { studioViewModel.updateNegativePrompt(it) })
+        steps.addTextChangedListener(watcher { studioViewModel.updateSteps(it) })
+        seed.addTextChangedListener(watcher { studioViewModel.updateSeed(it) })
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                studioViewModel.state.collect { state ->
+                    if (prompt.text?.toString() != state.prompt) prompt.setText(state.prompt)
+                    if (negative.text?.toString() != state.negativePrompt) negative.setText(state.negativePrompt)
+                    if (steps.text?.toString() != state.steps) steps.setText(state.steps)
+                    if (seed.text?.toString() != state.seed) seed.setText(state.seed)
+                    showStatus(state.statusTitle, state.statusDetail, state.progressPercent, state.busy)
+                    setBusy(state.busy)
+                    if (state.bitmap != null && state.bitmap !== lastRenderedBitmap) {
+                        lastRenderedBitmap = state.bitmap
+                        lastBitmap = state.bitmap
+                        preview.setImageBitmap(state.bitmap)
+                        previewPlaceholder.visibility = View.GONE
+                        (preview.tag as? MaterialButton)?.isEnabled = true
+                        val saved = saveToGallery(state.bitmap)
+                        if (saved != null) showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
+                        else showError("Image created, but could not save it", IllegalStateException("The image is ready in the preview. Check available storage, then use Save image to retry."))
+                    }
+                    if (state.error != null) {
+                        val error = state.error
+                        studioViewModel.clearError()
+                        showError("Image generation failed", IllegalStateException(error))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun watcher(onChanged: (String) -> Unit) = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { onChanged(s?.toString().orEmpty()) }
+        override fun afterTextChanged(s: Editable?) = Unit
     }
 
     private fun loadSelection() {
@@ -212,49 +255,10 @@ class ImageStudioActivity : AppCompatActivity() {
     }
     private fun generate() {
         val model = selected ?: run { showStatus("No model selected", "Open Manage models and download or import a GGUF model.", null, false); return }
-        val promptText = prompt.text?.toString()?.trim().orEmpty()
-        if (promptText.isBlank()) { prompt.error = "Enter an image description"; prompt.requestFocus(); showError("Prompt is required", IllegalArgumentException("Enter a description before generating.")); return }
         val memory = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
         if (memory.availMem < 2200L * 1024L * 1024L) { showError("Not enough free memory", IllegalStateException("Only ${formatBytes(memory.availMem)} RAM is currently available. Close other apps or unload the chat model and retry.")); return }
-        val stepsValue = steps.text?.toString()?.toIntOrNull()?.coerceIn(4, 8) ?: 6
-        val seedValue = seed.text?.toString()?.toLongOrNull() ?: -1L
-        val negativeText = negative.text?.toString().orEmpty()
-        generationJob = lifecycleScope.launch {
-            setBusy(true)
-            try {
-                showStatus("Loading model into memory", "Reading model weights. This may take a while on the first run.", null, true)
-                val bitmap = withContext(Dispatchers.IO) {
-                    if (contextHandle == 0L || contextModelPath != model.path) {
-                        val old = contextHandle; contextHandle = 0L; contextModelPath = ""
-                        if (old != 0L) engine.nativeRelease(old)
-                        val handle = engine.nativeCreateContext(model.path, minOf(4, max(1, Runtime.getRuntime().availableProcessors() - 2)))
-                        check(handle != 0L) { "Native engine returned an empty model context. Check device compatibility and model integrity." }
-                        contextHandle = handle; contextModelPath = model.path
-                    }
-                    engine.nativeGenerate(contextHandle, promptText, negativeText, 512, 512, stepsValue, 1.5f, seedValue,
-                        object : StableDiffusionEngine.ProgressListener {
-                            override fun onProgress(stage: String, completed: Int, total: Int) {
-                                runOnUiThread {
-                                    showStatus(stage.ifBlank { "Generating image" }, if (total > 0) "Generation step $completed of $total" else "Image engine is working…", if (total > 0) completed * 100 / total else null, true)
-                                }
-                            }
-                        })
-                }
-                val image = bitmap ?: error("The native image engine returned no image. Review the device log and confirm the GGUF model is supported.")
-                lastBitmap = image
-                preview.setImageBitmap(image)
-                previewPlaceholder.visibility = View.GONE
-                (preview.tag as? MaterialButton)?.isEnabled = true
-                val saved = saveToGallery(image)
-                if (saved != null) showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
-                else showError("Image created, but could not save it", IllegalStateException("The image is ready in the preview. Check available storage, then use Save image to retry."))
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                showStatus("Generation cancelled", "The generation was stopped. You can edit the prompt and try again.", null, false)
-            } catch (e: Exception) {
-                showError("Image generation failed", e)
-            } finally { setBusy(false) }
-        }
+        studioViewModel.generate(model.path)
     }
     private fun setBusy(value: Boolean) {
         stageBusy = value
@@ -307,5 +311,5 @@ class ImageStudioActivity : AppCompatActivity() {
     private fun resolveColor(attr: Int): Int { val a = theme.obtainStyledAttributes(intArrayOf(attr)); val c = a.getColor(0, 0xffeeeeee.toInt()); a.recycle(); return c }
     private fun formatBytes(n: Long) = String.format(Locale.US, "%.2f GB", n / 1073741824.0)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    override fun onDestroy() { generationJob?.cancel(); if (contextHandle != 0L && !stageBusy) engine.nativeRelease(contextHandle); super.onDestroy() }
+    override fun onDestroy() { super.onDestroy() }
 }
