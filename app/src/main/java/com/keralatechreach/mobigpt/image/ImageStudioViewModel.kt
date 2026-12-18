@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
 data class ImageStudioUiState(
@@ -30,6 +33,8 @@ class ImageStudioViewModel : ViewModel() {
     private val mutableState = MutableStateFlow(ImageStudioUiState())
     val state: StateFlow<ImageStudioUiState> = mutableState.asStateFlow()
 
+    private val contextLock = Any()
+    private val cleared = AtomicBoolean(false)
     private var contextHandle = 0L
     private var contextModelPath = ""
     private var generationJob: Job? = null
@@ -71,18 +76,44 @@ class ImageStudioViewModel : ViewModel() {
             )
             try {
                 val bitmap = withContext(Dispatchers.IO) {
-                    if (contextHandle == 0L || contextModelPath != modelPath) {
-                        val old = contextHandle
-                        contextHandle = 0L
-                        contextModelPath = ""
-                        if (old != 0L) engine.nativeRelease(old)
-                        val handle = engine.nativeCreateContext(modelPath, minOf(4, max(1, Runtime.getRuntime().availableProcessors() - 2)))
-                        check(handle != 0L) { "Native engine returned an empty model context. Check device compatibility and model integrity." }
-                        contextHandle = handle
-                        contextModelPath = modelPath
+                    val reusableHandle = synchronized(contextLock) {
+                        contextHandle.takeIf { it != 0L && contextModelPath == modelPath }
+                    }
+                    if (reusableHandle == null) {
+                        val oldHandle = synchronized(contextLock) {
+                            val old = contextHandle
+                            contextHandle = 0L
+                            contextModelPath = ""
+                            old
+                        }
+                        if (oldHandle != 0L) engine.nativeRelease(oldHandle)
+                        currentCoroutineContext().ensureActive()
+                        val createdHandle = engine.nativeCreateContext(
+                            modelPath,
+                            minOf(4, max(1, Runtime.getRuntime().availableProcessors() - 2))
+                        )
+                        check(createdHandle != 0L) {
+                            "Native engine returned an empty model context. Check device compatibility and model integrity."
+                        }
+                        val accepted = synchronized(contextLock) {
+                            if (cleared.get()) false else {
+                                contextHandle = createdHandle
+                                contextModelPath = modelPath
+                                true
+                            }
+                        }
+                        if (!accepted) {
+                            engine.nativeRelease(createdHandle)
+                            throw kotlinx.coroutines.CancellationException("Image Studio was closed while loading the model.")
+                        }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    val activeHandle = synchronized(contextLock) {
+                        check(!cleared.get() && contextHandle != 0L) { "Image Studio is closing." }
+                        contextHandle
                     }
                     engine.nativeGenerate(
-                        contextHandle, promptText, input.negativePrompt, 512, 512,
+                        activeHandle, promptText, input.negativePrompt, 512, 512,
                         input.steps.toIntOrNull()?.coerceIn(profile.minSteps, profile.maxSteps) ?: profile.defaultSteps,
                         profile.guidanceScale,
                         input.seed.toLongOrNull() ?: -1L,
@@ -115,17 +146,25 @@ class ImageStudioViewModel : ViewModel() {
 
     fun cancel() {
         generationJob?.cancel()
-        if (contextHandle != 0L) engine.nativeCancel(contextHandle)
+        val handle = synchronized(contextLock) { contextHandle }
+        if (handle != 0L) engine.nativeCancel(handle)
         mutableState.value = mutableState.value.copy(statusTitle = "Cancelling", statusDetail = "Stopping the native generation safely…")
     }
 
     override fun onCleared() {
+        cleared.set(true)
         generationJob?.cancel()
-        if (contextHandle != 0L) {
-            engine.nativeCancel(contextHandle)
-            // Release after the blocking native call has returned, avoiding a JNI use-after-free.
-            val handle = contextHandle
+        // Detach the handle atomically. A context still being created will observe
+        // 'cleared' before publishing its handle and release itself instead.
+        val handle = synchronized(contextLock) {
+            val current = contextHandle
             contextHandle = 0L
+            contextModelPath = ""
+            current
+        }
+        if (handle != 0L) {
+            engine.nativeCancel(handle)
+            // Release only after any blocking JNI call has returned.
             generationJob?.invokeOnCompletion {
                 Thread({ runCatching { engine.nativeRelease(handle) } }, "MobiGPT-image-release").start()
             } ?: Thread({ runCatching { engine.nativeRelease(handle) } }, "MobiGPT-image-release").start()
