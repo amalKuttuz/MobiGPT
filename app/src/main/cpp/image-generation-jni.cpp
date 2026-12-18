@@ -99,11 +99,14 @@ Java_com_keralatechreach_mobigpt_image_StableDiffusionEngine_nativeGenerate(
     jobject bitmap = nullptr;
     if (status == SD_STATUS_OK && result && sd_result_get_image_count(result) > 0) {
         const sd_tensor_t* image = sd_result_get_image(result, 0);
-        const int channels = static_cast<int>(sd_tensor_dim(image, 0));
-        const int imageWidth = static_cast<int>(sd_tensor_dim(image, 1));
-        const int imageHeight = static_cast<int>(sd_tensor_dim(image, 2));
-        const auto* bytes = static_cast<const uint8_t*>(sd_tensor_data(image));
-        if (sd_tensor_type(image) == SD_TENSOR_U8 && channels >= 3 && imageWidth > 0 && imageHeight > 0 && bytes) {
+        if (!image) {
+            status = SD_STATUS_GENERATION_FAILED;
+        }
+        const int channels = image ? static_cast<int>(sd_tensor_dim(image, 0)) : 0;
+        const int imageWidth = image ? static_cast<int>(sd_tensor_dim(image, 1)) : 0;
+        const int imageHeight = image ? static_cast<int>(sd_tensor_dim(image, 2)) : 0;
+        const auto* bytes = image ? static_cast<const uint8_t*>(sd_tensor_data(image)) : nullptr;
+        if (image && sd_tensor_type(image) == SD_TENSOR_U8 && channels >= 3 && imageWidth > 0 && imageHeight > 0 && bytes) {
             std::vector<jint> pixels(static_cast<size_t>(imageWidth) * imageHeight);
             for (int y = 0; y < imageHeight; ++y) {
                 for (int x = 0; x < imageWidth; ++x) {

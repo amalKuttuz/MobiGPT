@@ -265,15 +265,25 @@ class ImageStudioActivity : AppCompatActivity() {
                         contextHandle = engine.nativeCreateContext(model.path, max(1, Runtime.getRuntime().availableProcessors() - 2))
                         contextModelPath = model.path
                     }
-                    engine.nativeGenerate(contextHandle, promptInputText, negativePromptText,
-                        512, 512, steps, 1.5f, seed, object : StableDiffusionEngine.ProgressListener {
-                            override fun onProgress(stage: String, completed: Int, total: Int) {
-                                runOnUiThread {
-                                    if (::status.isInitialized) status.text = stage
-                                    if (::progress.isInitialized && total > 0) progress.progress = (completed * 100 / total).coerceIn(0, 100)
+                    try {
+                        engine.nativeGenerate(contextHandle, promptInputText, negativePromptText,
+                            512, 512, steps, 1.5f, seed, object : StableDiffusionEngine.ProgressListener {
+                                override fun onProgress(stage: String, completed: Int, total: Int) {
+                                    runOnUiThread {
+                                        if (::status.isInitialized) status.text = stage
+                                        if (::progress.isInitialized && total > 0) progress.progress = (completed * 100 / total).coerceIn(0, 100)
+                                    }
                                 }
-                            }
-                        })
+                            })
+                    } finally {
+                        // Do not free a native context while JNI generation is still using it.
+                        if (isDestroyed || isFinishing) {
+                            val oldHandle = contextHandle
+                            contextHandle = 0L
+                            contextModelPath = ""
+                            if (oldHandle != 0L) engine.nativeRelease(oldHandle)
+                        }
+                    }
                 }
                 lastBitmap = bitmap
                 imagePreview.setImageBitmap(bitmap)
@@ -340,9 +350,16 @@ class ImageStudioActivity : AppCompatActivity() {
     override fun onDestroy() {
         generationJob?.cancel()
         if (contextHandle != 0L && StableDiffusionEngine.isAvailable) {
-            val old = contextHandle
-            contextHandle = 0L
-            lifecycleScope.launch(Dispatchers.IO) { engine.nativeRelease(old) }
+            if (busy) {
+                // Native generation owns this pointer until it returns; cancel now and
+                // let the generation block's finally clause release it safely.
+                engine.nativeCancel(contextHandle)
+            } else {
+                val old = contextHandle
+                contextHandle = 0L
+                contextModelPath = ""
+                engine.nativeRelease(old)
+            }
         }
         super.onDestroy()
     }
