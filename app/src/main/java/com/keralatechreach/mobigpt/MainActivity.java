@@ -5452,6 +5452,15 @@ public class MainActivity extends BaseActivity implements ChatHistoryAdapter.OnC
             });
         }
 
+        View btnImageStudio = popupView.findViewById(R.id.btn_menu_image_studio);
+        if (btnImageStudio != null) {
+            btnImageStudio.setOnClickListener(v -> {
+                performHapticFeedback(v);
+                if (toolbarMenuPopup != null) toolbarMenuPopup.dismiss();
+                startActivity(new Intent(this, com.keralatechreach.mobigpt.image.ImageStudioActivity.class));
+            });
+        }
+
         View btnExport = popupView.findViewById(R.id.btn_menu_export);
         if (btnExport != null) {
             btnExport.setOnClickListener(v -> {
