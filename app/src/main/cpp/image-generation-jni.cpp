@@ -63,12 +63,15 @@ Java_com_keralatechreach_mobigpt_image_StableDiffusionEngine_nativeCreateContext
 extern "C" JNIEXPORT jobject JNICALL
 Java_com_keralatechreach_mobigpt_image_StableDiffusionEngine_nativeGenerate(
     JNIEnv* env, jobject, jlong handle, jstring prompt, jstring negativePrompt,
-    jint width, jint height, jint steps, jfloat cfg, jlong seed, jobject progressListener) {
+    jint width, jint height, jint steps, jfloat cfg, jlong seed,
+    jstring sampler, jstring scheduler, jint clipSkip, jobject progressListener) {
     auto* context = reinterpret_cast<sd_ctx_t*>(handle);
     if (!context || !prompt) { throwJava(env, "Image engine is not initialised."); return nullptr; }
 
     const char* promptText = env->GetStringUTFChars(prompt, nullptr);
     const char* negativeText = negativePrompt ? env->GetStringUTFChars(negativePrompt, nullptr) : nullptr;
+    const char* samplerText = sampler ? env->GetStringUTFChars(sampler, nullptr) : nullptr;
+    const char* schedulerText = scheduler ? env->GetStringUTFChars(scheduler, nullptr) : nullptr;
     sd_img_gen_opt_t* options = sd_img_gen_opt_create();
     sd_result_t* result = nullptr;
     sd_status_t status = options ? sd_opt_set_string(options, "prompt", promptText) : SD_STATUS_OUT_OF_MEMORY;
@@ -78,7 +81,11 @@ Java_com_keralatechreach_mobigpt_image_StableDiffusionEngine_nativeGenerate(
     if (status == SD_STATUS_OK) status = sd_opt_set_int(options, "height", height);
     if (status == SD_STATUS_OK) status = sd_opt_set_int(options, "seed", seed);
     if (status == SD_STATUS_OK) status = sd_opt_set_int(options, "sample.steps", steps);
-    if (status == SD_STATUS_OK) status = sd_opt_set_string(options, "sample.method", "lcm");
+    if (status == SD_STATUS_OK && samplerText && *samplerText)
+        status = sd_opt_set_string(options, "sample.method", samplerText);
+    if (status == SD_STATUS_OK && schedulerText && *schedulerText)
+        status = sd_opt_set_string(options, "sample.scheduler", schedulerText);
+    if (status == SD_STATUS_OK) status = sd_opt_set_int(options, "clip_skip", clipSkip);
     if (status == SD_STATUS_OK) status = sd_opt_set_float(options, "sample.guidance.txt_cfg", cfg);
 
     ProgressState progress{env, progressListener, nullptr};
@@ -138,6 +145,8 @@ Java_com_keralatechreach_mobigpt_image_StableDiffusionEngine_nativeGenerate(
     if (result) sd_result_free(result);
     if (options) sd_opt_free(options);
     if (negativeText) env->ReleaseStringUTFChars(negativePrompt, negativeText);
+    if (samplerText) env->ReleaseStringUTFChars(sampler, samplerText);
+    if (schedulerText) env->ReleaseStringUTFChars(scheduler, schedulerText);
     env->ReleaseStringUTFChars(prompt, promptText);
     if (status != SD_STATUS_OK) {
         throwJava(env, lastError("Image generation failed."));
