@@ -44,6 +44,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var generateButton: MaterialButton
     private lateinit var manageModelsButton: MaterialButton
     private lateinit var preview: ImageView
+    private lateinit var previewPlaceholder: TextView
     private lateinit var modelName: TextView
     private lateinit var modelMeta: TextView
     private lateinit var modelState: TextView
@@ -172,6 +173,7 @@ class ImageStudioActivity : AppCompatActivity() {
             contentDescription = "Generated image preview"
         }
         resultCard.addView(preview, LinearLayout.LayoutParams(-1, dp(300)))
+        previewPlaceholder = text(resultCard, "Your generated image will appear here.", 13f, false).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(12), dp(8), dp(12)) }
         val save = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Save image to gallery"
             isEnabled = false
@@ -242,6 +244,7 @@ class ImageStudioActivity : AppCompatActivity() {
                 val image = bitmap ?: error("The native image engine returned no image. Review the device log and confirm the GGUF model is supported.")
                 lastBitmap = image
                 preview.setImageBitmap(image)
+                previewPlaceholder.visibility = View.GONE
                 (preview.tag as? MaterialButton)?.isEnabled = true
                 val saved = saveToGallery(image)
                 if (saved != null) showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
