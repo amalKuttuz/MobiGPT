@@ -269,15 +269,19 @@ class ImageStudioActivity : AppCompatActivity() {
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
         }.show()
     }
-    private fun saveToGallery(bitmap: Bitmap): Uri? = try {
-        val name = "MobiGPT_${System.currentTimeMillis()}.png"
-        if (Build.VERSION.SDK_INT >= 29) {
-            val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/png"); put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MobiGPT"); put(MediaStore.Images.Media.IS_PENDING, 1) }
-            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
-            contentResolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: return null
-            values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0); contentResolver.update(uri, values, null, null); uri
-        } else MediaStore.Images.Media.insertImage(contentResolver, bitmap, name, "Generated offline")?.let(Uri::parse)
-    } catch (e: Exception) { android.util.Log.e("ImageStudio", "Gallery save failed", e); null }
+    private fun saveToGallery(bitmap: Bitmap): Uri? {
+        return try {
+            val name = "MobiGPT_${System.currentTimeMillis()}.png"
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/png"); put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MobiGPT"); put(MediaStore.Images.Media.IS_PENDING, 1) }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("Could not create a gallery image entry.")
+                val stream = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Could not open the gallery image for writing.")
+                stream.use { if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IllegalStateException("PNG encoding failed.") }
+                values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0); contentResolver.update(uri, values, null, null); uri
+            } else MediaStore.Images.Media.insertImage(contentResolver, bitmap, name, "Generated offline")?.let(Uri::parse)
+                ?: throw IllegalStateException("Could not save the generated image to the gallery.")
+        } catch (e: Exception) { android.util.Log.e("ImageStudio", "Gallery save failed", e); showError("Could not save image", e); null }
+    }
 
     private fun field(hintText: String, lines: Int) = TextInputEditText(this).apply { hint = hintText; minLines = lines; gravity = Gravity.TOP; textSize = 14f }
     private fun promptLayout(hint: String, input: TextInputEditText) = TextInputLayout(this).apply { this.hint = hint; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE; addView(input, ViewGroup.LayoutParams(-1, -2)) }
