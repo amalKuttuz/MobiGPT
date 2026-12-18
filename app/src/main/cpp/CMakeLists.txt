@@ -19,6 +19,12 @@ target_link_libraries(${CMAKE_PROJECT_NAME} llama common android log)
 # the other ABIs; Kotlin checks for this library before exposing generation.
 if(ANDROID AND (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64"))
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stable-diffusion.cpp/CMakeLists.txt")
+        # Reuse the GGML target already built by llama.cpp. The stable-diffusion.cpp
+        # submodule carries a patched GGML fork with ggml-ext.h, but its nested
+        # submodule is not the GGML implementation linked by this app. Explicitly
+        # select upstream-GGML compatibility to avoid mixing the two ABIs.
+        set(SD_USE_UPSTREAM_GGML ON CACHE BOOL "" FORCE)
+        set(SD_GGML_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/ggml" CACHE PATH "" FORCE)
         set(SD_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
         set(SD_BUILD_SHARED_GGML_LIB OFF CACHE BOOL "" FORCE)
         set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
