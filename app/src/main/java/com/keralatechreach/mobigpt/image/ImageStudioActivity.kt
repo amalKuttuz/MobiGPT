@@ -60,6 +60,8 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var modelName: TextView
     private lateinit var modelMeta: TextView
     private lateinit var modelState: TextView
+    private lateinit var stepsLabel: TextView
+    private lateinit var generationInfo: TextView
     private var selected: ImageModelRepository.Installed? = null
     private var lastRenderedBitmap: Bitmap? = null
     private var lastBitmap: Bitmap? = null
@@ -250,11 +252,17 @@ class ImageStudioActivity : AppCompatActivity() {
         val settings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         steps = field("6", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("6") }
         seed = field("-1", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED; setText("-1") }
-        val stepsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(label("Steps (4–8)")); addView(promptLayout("6", steps)) }
+        val stepsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            stepsLabel = label("Steps (4–8)")
+            addView(stepsLabel)
+            addView(promptLayout("6", steps))
+        }
         val seedBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) }; addView(label("Seed (-1 = random)")); addView(promptLayout("Random", seed)) }
         settings.addView(stepsBox); settings.addView(seedBox)
         optionsPanel.addView(settings)
-        text(optionsPanel, "512 × 512 · LCM sampler · CPU generation", 11f, false)
+        generationInfo = text(optionsPanel, "512 × 512 · LCM sampler · CPU generation", 11f, false)
 
         cancelButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Cancel generation"
@@ -320,6 +328,19 @@ class ImageStudioActivity : AppCompatActivity() {
     }
     private fun persistSelection() { getSharedPreferences("image_studio", MODE_PRIVATE).edit().putString("selected_model_path", selected?.path).apply() }
     private fun updateModelCard() {
+        selected?.let { studioViewModel.updateModelProfile(it.path) }
+        val profile = selected?.let { ImageModelCatalog.profileForPath(it.path) }
+        if (profile != null) {
+            stepsLabel.text = "Steps (${profile.minSteps}–${profile.maxSteps})"
+            steps.hint = profile.defaultSteps.toString()
+            generationInfo.text = "512 × 512 · ${profile.sampler}" +
+                (profile.scheduler?.let { " / $it" } ?: "") +
+                " · CFG ${profile.guidanceScale} · CLIP skip ${if (profile.clipSkip > 0) profile.clipSkip else "model default"} · CPU"
+        } else {
+            stepsLabel.text = "Steps (4–8)"
+            steps.hint = "6"
+            generationInfo.text = "512 × 512 · LCM sampler · CPU generation"
+        }
         modelName.text = selected?.name ?: "No model selected"
         modelMeta.text = selected?.let { "${formatBytes(it.bytes)} · Stored on this device" } ?: "Download or import a model to begin"
         val memory = ActivityManager.MemoryInfo()
