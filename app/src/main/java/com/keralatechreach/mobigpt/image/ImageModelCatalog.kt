@@ -85,7 +85,15 @@ object ImageModelCatalog {
     )
 
     fun profileForPath(path: String): ImageModelSpec? {
-        val fileName = File(path).name
+        val fileName = File(path).name.lowercase()
         return models.firstOrNull { fileName == "${it.id}.gguf" }
+            ?: when {
+                "dreamshaper" in fileName -> models.firstOrNull { it.id == "dreamshaper-lcm-q4" }
+                "realisticvision" in fileName || "realistic-vision" in fileName ->
+                    models.firstOrNull { it.id == "realistic-vision-v6-q4" }
+                "anything-v5" in fileName || "anything_v5" in fileName ->
+                    models.firstOrNull { it.id == "anything-v5-q4" }
+                else -> null
+            }
     }
 }
