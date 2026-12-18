@@ -44,7 +44,6 @@ Java_com_keralatechreach_mobigpt_image_StableDiffusionEngine_nativeCreateContext
     sd_ctx_t* context = nullptr;
     sd_status_t status = options ? sd_opt_set_string(options, "model_path", path) : SD_STATUS_OUT_OF_MEMORY;
     if (status == SD_STATUS_OK) status = sd_opt_set_int(options, "n_threads", std::max(1, static_cast<int>(threads)));
-    if (status == SD_STATUS_OK) status = sd_opt_set_string(options, "backend", "cpu");
     if (status == SD_STATUS_OK) status = sd_opt_set_bool(options, "flash_attn", true);
     if (status == SD_STATUS_OK) status = sd_ctx_create(options, &context);
     if (options) sd_opt_free(options);
