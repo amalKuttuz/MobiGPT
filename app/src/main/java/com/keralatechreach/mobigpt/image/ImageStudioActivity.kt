@@ -192,7 +192,14 @@ class ImageStudioActivity : AppCompatActivity() {
     private fun updateModelCard() {
         modelName.text = selected?.name ?: "No model selected"
         modelMeta.text = selected?.let { "${formatBytes(it.bytes)} · Stored on this device" } ?: "Download or import a model to begin"
-        modelState.text = if (selected != null) "● Ready to generate offline" else "● Model required"
+        val memory = ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+        modelState.text = when {
+            selected == null -> "Model required · Download or import a GGUF model"
+            !StableDiffusionEngine.isAvailable -> "Engine unavailable · Native image library did not load in this build"
+            memory.totalMem < 6L * 1024L * 1024L * 1024L -> "Limited device memory · 6 GB RAM recommended"
+            else -> "Ready to generate offline"
+        }
         updateGenerateEnabled()
     }
     private fun updateGenerateEnabled() {
