@@ -62,6 +62,8 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var modelState: TextView
     private lateinit var stepsLabel: TextView
     private lateinit var generationInfo: TextView
+    private lateinit var generationSpinner: ProgressBar
+    private lateinit var emptyState: View
     private var selected: ImageModelRepository.Installed? = null
     private var lastRenderedBitmap: Bitmap? = null
     private var lastBitmap: Bitmap? = null
@@ -195,6 +197,7 @@ class ImageStudioActivity : AppCompatActivity() {
             setPadding(dp(12), dp(5), dp(12), 0)
         }
         intro.addView(introSubtitle)
+        emptyState = intro
         conversation.addView(intro, marginParams(bottom = 12))
 
         promptBubble = TextView(this).apply {
@@ -240,11 +243,12 @@ class ImageStudioActivity : AppCompatActivity() {
         }
         statusTitle = text(statusTitleRow, "Ready", 14f, true)
         statusTitleRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        val spinner = ProgressBar(this).apply {
+        generationSpinner = ProgressBar(this).apply {
             visibility = View.GONE
             isIndeterminate = true
         }
-        statusTitleRow.addView(spinner, LinearLayout.LayoutParams(dp(20), dp(20)))
+        statusTitle.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        statusTitleRow.addView(generationSpinner, LinearLayout.LayoutParams(dp(20), dp(20)))
         assistantContent.addView(statusTitleRow)
         statusDetail = text(assistantContent, "Choose a model and describe your image.", 12f, false)
         progress = LinearProgressIndicator(this).apply {
@@ -447,6 +451,7 @@ class ImageStudioActivity : AppCompatActivity() {
                     if (state.prompt.isNotBlank() && (state.busy || state.bitmap != null)) {
                         promptBubble.text = state.prompt
                         promptBubble.visibility = View.VISIBLE
+                        emptyState.visibility = View.GONE
                     }
                     if (state.bitmap != null) {
                         lastRenderedBitmap = state.bitmap
@@ -527,6 +532,7 @@ class ImageStudioActivity : AppCompatActivity() {
         prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
         generateButton.isEnabled = !value && selected != null && StableDiffusionEngine.isAvailable
         cancelButton.visibility = if (value) View.VISIBLE else View.GONE
+        generationSpinner.visibility = if (value) View.VISIBLE else View.GONE
         shimmerPreview.visibility = if (value) View.VISIBLE else View.GONE
         if (value) shimmerPreview.startShimmer() else shimmerPreview.stopShimmer()
         if (value) previewPlaceholder.visibility = View.GONE else if (lastBitmap == null) previewPlaceholder.visibility = View.VISIBLE
