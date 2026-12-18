@@ -33,6 +33,12 @@ class ImageModelRepository(private val context: Context) {
         if (target.isFile && isGguf(target)) return@withContext
         val remote = readRemoteFile(spec.repo, spec.fileName)
         require(remote.size > 0) { "Hugging Face did not report a valid model file size." }
+        spec.expectedSizeBytes?.let { expected ->
+            require(remote.size == expected) { "The model file size changed. Download stopped to protect model integrity." }
+        }
+        spec.expectedSha256?.let { expected ->
+            require(remote.sha256.equals(expected, true)) { "The model repository SHA-256 does not match the verified catalogue value." }
+        }
         require(root.usableSpace > remote.size + 256L * 1024L * 1024L) { "Insufficient free storage for this model." }
         val temp = File(root, ".${spec.id}.partial").apply { delete() }
         try {
