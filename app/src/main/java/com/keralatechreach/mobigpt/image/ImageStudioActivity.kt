@@ -117,7 +117,6 @@ class ImageStudioActivity : AppCompatActivity() {
             setOnClickListener { modelsLauncher.launch(Intent(this@ImageStudioActivity, ImageModelsActivity::class.java)) }
         }
         modelRow.addView(manage)
-        content.addView(modelCard, marginParams(bottom = 14))
 
         text(content, "Prompt", 15f, true)
         prompt = field("Describe the image you want to create", 4)
@@ -135,7 +134,6 @@ class ImageStudioActivity : AppCompatActivity() {
         val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(label("Seed")); addView(promptLayout("Random", seed)) }
         row.addView(a); row.addView(b); settings.addView(row)
         text(settings, "512 × 512 · LCM sampler · 4–8 steps", 12f, false)
-        content.addView(settings, marginParams(bottom = 14))
 
         val statusCard = card(content)
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -148,7 +146,6 @@ class ImageStudioActivity : AppCompatActivity() {
         statusCard.addView(statusRow)
         progress = LinearProgressIndicator(this).apply { visibility = View.GONE; isIndeterminate = false; max = 100 }
         statusCard.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(12) })
-        content.addView(statusCard, marginParams(bottom = 14))
 
         generateButton = MaterialButton(this).apply {
             text = "Generate image"
