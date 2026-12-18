@@ -1,5 +1,7 @@
 package com.keralatechreach.mobigpt.image
 
+import java.io.File
+
 data class ImageModelSpec(
     val id: String,
     val title: String,
@@ -8,7 +10,14 @@ data class ImageModelSpec(
     val size: String,
     val ramGb: Int,
     val licenseUrl: String,
-    val note: String
+    val note: String,
+    val sampler: String = "lcm",
+    val scheduler: String? = null,
+    val guidanceScale: Float = 1.5f,
+    val clipSkip: Int = -1,
+    val defaultSteps: Int = 6,
+    val minSteps: Int = 4,
+    val maxSteps: Int = 8
 )
 
 object ImageModelCatalog {
@@ -32,6 +41,45 @@ object ImageModelCatalog {
             6,
             "https://huggingface.co/haven-ai-companion/dreamshaper8-lcm-gguf",
             "Smaller 4-bit GGUF · LCM sampler · 4–8 steps"
+        ),
+        ImageModelSpec(
+            "realistic-vision-v6-q4",
+            "Realistic Vision 6.0 B1 · Q4_0",
+            "second-state/Realistic_Vision_V6.0_B1-GGUF",
+            "realisticVisionV60B1_v51HyperVAE-Q4_0.gguf",
+            "~1.57 GB",
+            6,
+            "https://huggingface.co/second-state/Realistic_Vision_V6.0_B1-GGUF",
+            "Photorealistic SD 1.5 Hyper GGUF · DPM++ 2M SDE / Karras · 6 steps · CFG 1.8",
+            sampler = "dpm++2m_sde",
+            scheduler = "karras",
+            guidanceScale = 1.8f,
+            clipSkip = 1,
+            defaultSteps = 6,
+            minSteps = 4,
+            maxSteps = 8
+        ),
+        ImageModelSpec(
+            "anything-v5-q4",
+            "Anything V5 · Q4_0",
+            "genai-archive/anything-v5-gguf",
+            "anything-v5.q4_0.gguf",
+            "~1.57 GB",
+            6,
+            "https://huggingface.co/genai-archive/anything-v5-gguf",
+            "Anime / illustration SD 1.5 GGUF · Euler A / Discrete · 20 steps · CFG 7 · CLIP skip 2",
+            sampler = "euler_a",
+            scheduler = "discrete",
+            guidanceScale = 7.0f,
+            clipSkip = 2,
+            defaultSteps = 20,
+            minSteps = 4,
+            maxSteps = 50
         )
     )
+
+    fun profileForPath(path: String): ImageModelSpec? {
+        val fileName = File(path).name
+        return models.firstOrNull { fileName == "${it.id}.gguf" }
+    }
 }
