@@ -14,6 +14,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import android.os.SystemClock
+
+data class ModelDownloadProgress(val downloaded: Long, val total: Long, val percent: Int, val bytesPerSecond: Long) { val speedText: String get() = String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1048576.0) }
 
 class ImageModelRepository(private val context: Context) {
     private val root = File(context.filesDir, "image-models").apply { mkdirs() }
@@ -25,10 +28,11 @@ class ImageModelRepository(private val context: Context) {
         ?.map { Installed(it.name, it.absolutePath, it.length()) }
         ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
-    suspend fun download(spec: ImageModelSpec, progress: (String) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun download(spec: ImageModelSpec, progress: (ModelDownloadProgress) -> Unit) = withContext(Dispatchers.IO) {
         val target = File(root, "${spec.id}.gguf")
         if (target.isFile && isGguf(target)) return@withContext
         val remote = readRemoteFile(spec.repo, spec.fileName)
+        require(remote.size > 0) { "Hugging Face did not report a valid model file size." }
         require(root.usableSpace > remote.size + 256L * 1024L * 1024L) { "Insufficient free storage for this model." }
         val temp = File(root, ".${spec.id}.partial").apply { delete() }
         try {
@@ -124,7 +128,7 @@ class ImageModelRepository(private val context: Context) {
         }
     }
 
-    private fun downloadFile(url: URL, destination: File, expectedSize: Long, progress: (String) -> Unit) {
+    private fun downloadFile(url: URL, destination: File, expectedSize: Long, progress: (ModelDownloadProgress) -> Unit) {
         val c = url.openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 30000
@@ -135,20 +139,28 @@ class ImageModelRepository(private val context: Context) {
             BufferedInputStream(c.inputStream).use { input ->
                 FileOutputStream(destination).use { output ->
                     val buffer = ByteArray(512 * 1024)
-                    var total = 0L
-                    var lastReported = 0L
+                    var downloaded = 0L
+                    var lastBytes = 0L
+                    var lastTime = SystemClock.elapsedRealtime()
+                    var speed = 0L
+                    val expected = c.contentLengthLong.takeIf { it > 0 } ?: expectedSize
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        total += count
+                        downloaded += count
                         output.write(buffer, 0, count)
-                        if (total - lastReported >= 16L * 1024L * 1024L) {
-                            progress("Downloaded ${formatBytes(total)} / ${formatBytes(expectedSize)}")
-                            lastReported = total
+                        val now = SystemClock.elapsedRealtime()
+                        if (downloaded - lastBytes >= 1024L * 1024L || now - lastTime >= 500L) {
+                            speed = (downloaded - lastBytes) * 1000L / (now - lastTime).coerceAtLeast(1L)
+                            val pct = if (expected > 0) (downloaded * 100L / expected).toInt().coerceIn(0, 99) else 0
+                            progress(ModelDownloadProgress(downloaded, expected, pct, speed))
+                            lastBytes = downloaded
+                            lastTime = now
                         }
                     }
                     output.fd.sync()
-                    require(expectedSize <= 0 || total == expectedSize) { "Model download is incomplete." }
+                    require(expected <= 0 || downloaded == expected) { "Model download is incomplete." }
+                    progress(ModelDownloadProgress(downloaded, expected, 100, speed))
                 }
             }
         } finally {
