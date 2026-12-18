@@ -202,15 +202,17 @@ class ImageStudioActivity : AppCompatActivity() {
                     if (seed.text?.toString() != state.seed) seed.setText(state.seed)
                     showStatus(state.statusTitle, state.statusDetail, state.progressPercent, state.busy)
                     setBusy(state.busy)
-                    if (state.bitmap != null && state.bitmap !== lastRenderedBitmap) {
+                    if (state.bitmap != null) {
                         lastRenderedBitmap = state.bitmap
                         lastBitmap = state.bitmap
                         preview.setImageBitmap(state.bitmap)
                         previewPlaceholder.visibility = View.GONE
                         (preview.tag as? MaterialButton)?.isEnabled = true
-                        val saved = saveToGallery(state.bitmap)
-                        if (saved != null) showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
-                        else showError("Image created, but could not save it", IllegalStateException("The image is ready in the preview. Check available storage, then use Save image to retry."))
+                        if (studioViewModel.claimAutoSave()) {
+                            val saved = saveToGallery(state.bitmap)
+                            if (saved != null) showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
+                            else showError("Image created, but could not save it", IllegalStateException("The image is ready in the preview. Check available storage, then use Save image to retry."))
+                        }
                     }
                     if (state.error != null) {
                         val error = state.error
