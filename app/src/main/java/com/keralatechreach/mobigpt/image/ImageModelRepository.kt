@@ -24,7 +24,7 @@ class ImageModelRepository(private val context: Context) {
     private data class RemoteFile(val size: Long, val sha256: String?)
 
     fun installed(): List<Installed> = root.listFiles()
-        ?.filter { it.isFile && it.extension.equals("gguf", true) }
+        ?.filter { it.isFile && it.extension.equals("gguf", true) && isGguf(it) }
         ?.map { Installed(it.name, it.absolutePath, it.length()) }
         ?.sortedBy { it.name.lowercase() } ?: emptyList()
 
