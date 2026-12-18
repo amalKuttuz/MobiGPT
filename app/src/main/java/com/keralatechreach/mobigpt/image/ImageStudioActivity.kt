@@ -325,9 +325,10 @@ class ImageStudioActivity : AppCompatActivity() {
                         }
                     }
                 }
-                lastBitmap = bitmap
-                imagePreview.setImageBitmap(bitmap)
-                val saved = saveToGallery(bitmap)
+                val generatedBitmap = bitmap ?: throw IllegalStateException("The image engine returned no image. Check the model file and generation logs.")
+                lastBitmap = generatedBitmap
+                imagePreview.setImageBitmap(generatedBitmap)
+                val saved = saveToGallery(generatedBitmap)
                 setBusy(false, if (saved != null) "Generated offline and saved to Pictures/MobiGPT." else "Generated offline. Gallery save failed.")
             } catch (e: Exception) {
                 setBusy(false, "Generation failed: ${e.message ?: "unknown error"}")
