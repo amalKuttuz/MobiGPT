@@ -34,6 +34,16 @@ class ImageStudioViewModel : ViewModel() {
     private var contextModelPath = ""
     private var generationJob: Job? = null
     private var autoSavePending = false
+    private var currentProfile: ImageModelSpec? = null
+
+    fun updateModelProfile(modelPath: String) {
+        val profile = ImageModelCatalog.profileForPath(modelPath)
+            ?: ImageModelCatalog.models.first()
+        if (currentProfile?.id != profile.id) {
+            currentProfile = profile
+            mutableState.value = mutableState.value.copy(steps = profile.defaultSteps.toString())
+        }
+    }
 
     fun clearError() { mutableState.value = mutableState.value.copy(error = null) }
     fun claimAutoSave(): Boolean { if (!autoSavePending) return false; autoSavePending = false; return true }
@@ -46,6 +56,7 @@ class ImageStudioViewModel : ViewModel() {
     fun generate(modelPath: String) {
         if (mutableState.value.busy) return
         val input = mutableState.value
+        val profile = currentProfile ?: ImageModelCatalog.models.first()
         val promptText = input.prompt.trim()
         if (promptText.isBlank()) {
             mutableState.value = input.copy(statusTitle = "Prompt is required", statusDetail = "Enter an image description before generating.", error = "Enter an image description.")
@@ -72,8 +83,10 @@ class ImageStudioViewModel : ViewModel() {
                     }
                     engine.nativeGenerate(
                         contextHandle, promptText, input.negativePrompt, 512, 512,
-                        input.steps.toIntOrNull()?.coerceIn(4, 8) ?: 6, 1.5f,
+                        input.steps.toIntOrNull()?.coerceIn(profile.minSteps, profile.maxSteps) ?: profile.defaultSteps,
+                        profile.guidanceScale,
                         input.seed.toLongOrNull() ?: -1L,
+                        profile.sampler, profile.scheduler.orEmpty(), profile.clipSkip,
                         object : StableDiffusionEngine.ProgressListener {
                             override fun onProgress(stage: String, completed: Int, total: Int) {
                                 mutableState.value = mutableState.value.copy(
