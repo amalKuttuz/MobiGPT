@@ -49,11 +49,12 @@ class ImageModelsActivity : AppCompatActivity() {
         catalog.removeAllViews()
         text(catalog, "INSTALLED MODELS", 11f, true)
         val installed = repository.installed()
+        val selectedPath = getSharedPreferences("image_studio", MODE_PRIVATE).getString("selected_model_path", null)
         if (installed.isEmpty()) text(catalog, "No models installed yet. Download one below or import a GGUF file.", 13f, false)
         installed.forEach { model ->
             val c = card(catalog); text(c, model.name, 15f, true); text(c, "${formatBytes(model.bytes)} · GGUF · Stored on this device", 12f, false)
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            actions.addView(MaterialButton(this).apply { text = "Use model"; setOnClickListener { getSharedPreferences("image_studio", MODE_PRIVATE).edit().putString("selected_model_path", model.path).apply(); setResult(RESULT_OK, Intent().putExtra("selected_model_path", model.path)); finish() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            actions.addView(MaterialButton(this).apply { text = if (selectedPath == model.path) "Currently selected" else "Use this model"; isEnabled = selectedPath != model.path; setOnClickListener { getSharedPreferences("image_studio", MODE_PRIVATE).edit().putString("selected_model_path", model.path).apply(); setResult(RESULT_OK, Intent().putExtra("selected_model_path", model.path)); finish() } }, LinearLayout.LayoutParams(0, -2, 1f))
             actions.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Delete"; setOnClickListener { confirmDelete(model) } })
             c.addView(actions)
         }
@@ -105,9 +106,9 @@ class ImageModelsActivity : AppCompatActivity() {
         }
     }
     private fun importModel(uri: Uri) {
-        activeDownload = true; operationCard.visibility = View.VISIBLE; operationTitle.text = "Importing custom model"; operationDetail.text = "Copying file and checking GGUF header…"; operationProgress.visibility = View.VISIBLE; operationProgress.isIndeterminate = true
+        activeDownload = true; errorCard.visibility = View.GONE; operationCard.visibility = View.VISIBLE; operationTitle.text = "Importing custom model"; operationDetail.text = "Copying file and checking GGUF header…"; operationProgress.visibility = View.VISIBLE; operationProgress.isIndeterminate = true
         lifecycleScope.launch { try {
-            val model = repository.importGguf(uri); operationTitle.text = "Import complete"; operationDetail.text = "${model.name} · ${formatBytes(model.bytes)}"; operationProgress.visibility = View.GONE
+            val model = repository.importGguf(uri); operationTitle.text = "Import complete"; operationDetail.text = "${model.name} · ${formatBytes(model.bytes)}. Select it with “Use this model”."; operationProgress.visibility = View.GONE
         } catch (e: Exception) { showError("Model import failed", e) } finally { activeDownload = false; renderModels() } }
     }
     private fun showError(title: String, e: Throwable) {
