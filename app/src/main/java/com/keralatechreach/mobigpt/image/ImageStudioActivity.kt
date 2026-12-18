@@ -141,7 +141,7 @@ class ImageStudioActivity : AppCompatActivity() {
         modelState = text(chipText, "Not ready", 10f, false)
         modelChip.addView(chipText)
         modelBar.addView(modelChip, LinearLayout.LayoutParams(0, -2, 1f))
-        manageModelsButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
+        manageModelsButton = MaterialButton(this).apply {
             text = "Models"
             minWidth = 0
             insetTop = 0
@@ -165,7 +165,7 @@ class ImageStudioActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(16))
         }
-        scroll.addView(conversation, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(conversation, FrameLayout.LayoutParams(-1, -2))
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // Empty state is intentionally small; it disappears once a prompt is sent.
@@ -291,7 +291,7 @@ class ImageStudioActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val save = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
+        val save = MaterialButton(this).apply {
             text = "Save image"
             isEnabled = false
             minWidth = 0
@@ -349,7 +349,7 @@ class ImageStudioActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        optionsToggle = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
+        optionsToggle = MaterialButton(this).apply {
             text = "＋ Options"
             minWidth = 0
             insetTop = 0
@@ -405,7 +405,7 @@ class ImageStudioActivity : AppCompatActivity() {
         optionsPanel.addView(settings)
         generationInfo = text(optionsPanel, "512 × 512 · CPU generation", 11f, false)
 
-        cancelButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
+        cancelButton = MaterialButton(this).apply {
             text = "Cancel generation"
             visibility = View.GONE
             setOnClickListener { studioViewModel.cancel() }
