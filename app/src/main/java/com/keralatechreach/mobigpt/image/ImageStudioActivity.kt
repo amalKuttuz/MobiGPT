@@ -1,12 +1,17 @@
 package com.keralatechreach.mobigpt.image
 
 import android.app.ActivityManager
+import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -15,15 +20,31 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.max
 
 class ImageStudioActivity : AppCompatActivity() {
     private lateinit var root: LinearLayout
     private lateinit var repository: ImageModelRepository
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
+    private lateinit var promptInput: EditText
+    private lateinit var negativeInput: EditText
+    private lateinit var imagePreview: ImageView
+    private lateinit var generateButton: Button
+    private lateinit var cancelButton: Button
+    private val engine = StableDiffusionEngine()
+    private var selected: ImageModelRepository.Installed? = null
+    private var contextHandle = 0L
+    private var contextModelPath = ""
     private var busy = false
+    private var generationJob: Job? = null
+    private var steps = 6
+    private var seed = -1L
 
     private val importPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importModel(uri)
@@ -36,7 +57,7 @@ class ImageStudioActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(28))
+            setPadding(dp(20), dp(16), dp(20), dp(24))
         }
         scroll.addView(root)
         setContentView(scroll)
@@ -46,43 +67,70 @@ class ImageStudioActivity : AppCompatActivity() {
     private fun render() {
         root.removeAllViews()
         addText("Image Studio", 26f, true)
-        addText("Offline image model manager", 14f, false)
-        val info = ActivityManager.MemoryInfo()
-        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        addText(String.format(Locale.US, "RAM %.1f GB  ·  %s", info.totalMem / 1073741824.0,
+        addText("Offline text-to-image · runs locally on your phone", 14f, false)
+
+        val memory = ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+        val totalRam = memory.totalMem / 1073741824.0
+        addText(String.format(Locale.US, "RAM %.1f GB · %s", totalRam,
             android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"), 13f, false)
 
-        addText("Generate an image", 19f, true)
-        val prompt = EditText(this).apply {
-            hint = "Describe your image"
-            minLines = 3
-            isEnabled = false
+        if (!StableDiffusionEngine.isAvailable) {
+            addText("Image engine is not packaged for this device ABI. The native engine is built for arm64-v8a and x86_64; chat remains available on other ABIs.", 13f, false)
+        } else if (totalRam < 6.0) {
+            addText("This model family needs a 64-bit device with at least 6 GB RAM. Generation is disabled on this device to avoid predictable out-of-memory failures.", 13f, false)
         }
-        root.addView(prompt, matchWrap())
-        root.addView(Button(this).apply {
-            text = "Generate"
-            isEnabled = false
-        }, matchWrap())
-        addText(
-            "Generation is not enabled yet. The Q-Dream bundles use an LCM sampler and a custom MNN pipeline; " +
-                "MobiGPT's existing llama.cpp engine cannot run them. The CPU LCM pipeline and Qualcomm QNN " +
-                "runtime still need to be integrated and tested.",
-            13f, false
-        )
 
-        addText("Installed models", 19f, true)
-        val installed = repository.installed()
-        if (installed.isEmpty()) addText("No image models installed.", 13f, false)
-        installed.forEach { addText("${it.name}  ·  ${formatBytes(it.bytes)}", 13f, false) }
+        addText("Prompt", 17f, true)
+        promptInput = EditText(this).apply {
+            hint = "Describe the image you want to create"
+            minLines = 3
+            setText(promptInputText)
+            isEnabled = !busy
+        }
+        root.addView(promptInput, matchWrap())
+        addText("Negative prompt (optional)", 14f, false)
+        negativeInput = EditText(this).apply {
+            hint = "Things to avoid in the image"
+            minLines = 2
+            setText(negativePromptText)
+            isEnabled = !busy
+        }
+        root.addView(negativeInput, matchWrap())
 
-        addText("Download models", 19f, true)
-        addText("Downloads need internet and about 1–1.5 GB of free space per model.", 13f, false)
+        addText("Selected model", 17f, true)
+        addText(selected?.name ?: "Select or download a model below.", 13f, false)
+        generateButton = Button(this).apply {
+            text = if (busy) "Generating…" else "Generate image"
+            isEnabled = !busy && selected != null && StableDiffusionEngine.isAvailable && totalRam >= 6.0
+            setOnClickListener { generate() }
+        }
+        root.addView(generateButton, matchWrap())
+        cancelButton = Button(this).apply {
+            text = "Cancel generation"
+            visibility = if (busy) View.VISIBLE else View.GONE
+            setOnClickListener { if (contextHandle != 0L) engine.nativeCancel(contextHandle) }
+        }
+        root.addView(cancelButton, matchWrap())
+
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
             visibility = if (busy) View.VISIBLE else View.GONE
         }
         root.addView(progress, matchWrap())
-        status = addText(if (busy) "Working…" else "Ready.", 13f, false)
+        status = addText(if (busy) "Preparing local inference…" else "Ready. No cloud service is used for generation.", 13f, false)
 
+        imagePreview = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(lastBitmap)
+        }
+        root.addView(imagePreview, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(280)
+        ))
+
+        addText("Download models", 19f, true)
+        addText("Choose a quantized DreamShaper 8 LCM GGUF model. Downloads happen once; generation is offline afterwards.", 13f, false)
         ImageModelCatalog.models.forEach { model ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -90,73 +138,179 @@ class ImageStudioActivity : AppCompatActivity() {
                 setBackgroundResource(android.R.drawable.dialog_holo_light_frame)
             }
             card.addView(TextView(this).apply {
-                text = model.title; textSize = 16f; setTextColor(0xff202124.toInt())
+                text = model.title
+                textSize = 16f
+                setTextColor(0xff202124.toInt())
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             })
             card.addView(TextView(this).apply {
-                text = "${model.accelerator} · ${model.resolution}px · ${model.size}\n${model.note}"
-                textSize = 12f; setTextColor(0xff666666.toInt()); setPadding(0, dp(4), 0, dp(4))
+                text = "${model.size} · ${model.ramGb} GB+ RAM recommended\n${model.note}"
+                textSize = 12f
+                setTextColor(0xff666666.toInt())
+                setPadding(0, dp(4), 0, dp(4))
             })
             card.addView(Button(this).apply {
-                text = if (model.requiresQnn) "Download NPU bundle (runtime pending)" else "Download CPU model"
-                isEnabled = !busy
+                text = if (repository.installed().any { it.name == "${model.id}.gguf" }) "Installed" else "Download model"
+                isEnabled = !busy && text != "Installed"
                 setOnClickListener { confirmLicence(model) }
+            })
+            card.addView(Button(this).apply {
+                text = "Use this model"
+                isEnabled = !busy && repository.installed().any { it.name == "${model.id}.gguf" }
+                setOnClickListener {
+                    selected = repository.installed().firstOrNull { it.name == "${model.id}.gguf" }
+                    resetEngineContext()
+                    render()
+                }
             })
             root.addView(card, matchWrap())
             root.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
         }
 
+        addText("Installed / custom models", 19f, true)
+        val installed = repository.installed()
+        if (installed.isEmpty()) addText("No GGUF models installed.", 13f, false)
+        installed.forEach { model ->
+            root.addView(Button(this).apply {
+                text = "Use ${model.name} · ${formatBytes(model.bytes)}"
+                isEnabled = !busy
+                setOnClickListener {
+                    selected = model
+                    resetEngineContext()
+                    render()
+                }
+            }, matchWrap())
+        }
         root.addView(Button(this).apply {
-            text = "Import custom model bundle (.zip)"
+            text = "Import custom GGUF model"
             isEnabled = !busy
-            setOnClickListener {
-                importPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-            }
+            setOnClickListener { importPicker.launch(arrayOf("application/octet-stream", "application/gguf")) }
         }, matchWrap())
         root.addView(Button(this).apply {
-            text = "Model source and licence"
-            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ImageModelCatalog.SOURCE))) }
+            text = "Save generated image to gallery"
+            isEnabled = lastBitmap != null
+            setOnClickListener { lastBitmap?.let { saveToGallery(it) } }
         }, matchWrap())
     }
 
+    private var promptInputText = ""
+    private var negativePromptText = ""
+    private var lastBitmap: Bitmap? = null
+
     private fun confirmLicence(model: ImageModelSpec) {
         val prefs = getSharedPreferences("image_model_licence", MODE_PRIVATE)
-        if (prefs.getBoolean("qdream_licence_accepted_v1", false)) { download(model); return }
+        if (prefs.getBoolean("accepted_openrail_v1", false)) { download(model); return }
         AlertDialog.Builder(this)
             .setTitle("Model licence")
-            .setMessage("Before downloading, agree to include the model licence and NOTICE files, credit Q-P1NG, and enforce the OpenRAIL use restrictions. Read the complete terms before using the model.")
+            .setMessage("This model is distributed under CreativeML OpenRAIL-M. Review the model card and licence. You must follow its use restrictions and retain the required attribution when redistributing the model.")
             .setNegativeButton("Cancel", null)
-            .setNeutralButton("Read licence") { _, _ ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ImageModelCatalog.LICENSE_URL)))
+            .setNeutralButton("Open model card") { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(model.licenseUrl)))
             }
             .setPositiveButton("I agree") { _, _ ->
-                prefs.edit().putBoolean("qdream_licence_accepted_v1", true).apply()
+                prefs.edit().putBoolean("accepted_openrail_v1", true).apply()
                 download(model)
             }.show()
     }
 
     private fun download(model: ImageModelSpec) {
-        setBusy(true, "Preparing ${model.title}…")
+        setBusy(true, "Connecting to Hugging Face…")
         lifecycleScope.launch {
             try {
                 repository.download(model) { message -> runOnUiThread { if (::status.isInitialized) status.text = message } }
-                setBusy(false, "Verified and installed ${model.title}.")
+                setBusy(false, "Model downloaded and GGUF header verified.")
+                render()
             } catch (e: Exception) {
                 setBusy(false, "Download failed: ${e.message ?: "unknown error"}")
+                render()
             }
         }
     }
 
     private fun importModel(uri: Uri) {
-        setBusy(true, "Importing and verifying bundle…")
+        setBusy(true, "Importing custom GGUF model…")
         lifecycleScope.launch {
             try {
-                val name = repository.importZip(uri)
-                setBusy(false, "Imported and verified $name.")
+                selected = repository.importGguf(uri)
+                resetEngineContext()
+                setBusy(false, "Custom GGUF model imported.")
+                render()
             } catch (e: Exception) {
                 setBusy(false, "Import failed: ${e.message ?: "unknown error"}")
+                render()
             }
         }
+    }
+
+    private fun generate() {
+        val model = selected ?: return
+        promptInputText = promptInput.text?.toString().orEmpty().trim()
+        negativePromptText = negativeInput.text?.toString().orEmpty().trim()
+        if (promptInputText.isBlank()) {
+            status.text = "Enter a prompt first."
+            return
+        }
+        val available = ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(available)
+        if (available.availMem < 2200L * 1024L * 1024L) {
+            status.text = "Not enough free RAM. Close other apps or unload the chat model, then try again."
+            return
+        }
+        setBusy(true, "Loading model and generating offline…")
+        generationJob = lifecycleScope.launch {
+            try {
+                val bitmap = withContext(Dispatchers.IO) {
+                    if (contextHandle == 0L || contextModelPath != model.path) {
+                        resetEngineContext()
+                        contextHandle = engine.nativeCreateContext(model.path, max(1, Runtime.getRuntime().availableProcessors() - 2))
+                        contextModelPath = model.path
+                    }
+                    engine.nativeGenerate(contextHandle, promptInputText, negativePromptText,
+                        512, 512, steps, 1.5f, seed, object : StableDiffusionEngine.ProgressListener {
+                            override fun onProgress(stage: String, completed: Int, total: Int) {
+                                runOnUiThread {
+                                    if (::status.isInitialized) status.text = stage
+                                    if (::progress.isInitialized && total > 0) progress.progress = (completed * 100 / total).coerceIn(0, 100)
+                                }
+                            }
+                        })
+                }
+                lastBitmap = bitmap
+                imagePreview.setImageBitmap(bitmap)
+                val saved = saveToGallery(bitmap)
+                setBusy(false, if (saved != null) "Generated offline and saved to Pictures/MobiGPT." else "Generated offline. Gallery save failed.")
+            } catch (e: Exception) {
+                setBusy(false, "Generation failed: ${e.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    private fun resetEngineContext() {
+        if (contextHandle != 0L) {
+            val old = contextHandle
+            contextHandle = 0L
+            contextModelPath = ""
+            lifecycleScope.launch(Dispatchers.IO) { engine.nativeRelease(old) }
+        }
+    }
+
+    private fun saveToGallery(bitmap: Bitmap): Uri? {
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "MobiGPT_${System.currentTimeMillis()}.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MobiGPT")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            contentResolver.openOutputStream(uri)?.use { output ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            } ?: return null
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            uri
+        } catch (_: Exception) { null }
     }
 
     private fun setBusy(value: Boolean, message: String) {
@@ -182,4 +336,14 @@ class ImageStudioActivity : AppCompatActivity() {
     )
     private fun formatBytes(bytes: Long) = String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        generationJob?.cancel()
+        if (contextHandle != 0L && StableDiffusionEngine.isAvailable) {
+            val old = contextHandle
+            contextHandle = 0L
+            lifecycleScope.launch(Dispatchers.IO) { engine.nativeRelease(old) }
+        }
+        super.onDestroy()
+    }
 }

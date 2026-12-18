@@ -653,3 +653,6 @@
 # Optimize and minimize class structure
 -mergeinterfacesaggressively
 -overloadaggressively
+# Native image-generation entry points and callbacks are looked up by JNI.
+-keep class com.keralatechreach.mobigpt.image.StableDiffusionEngine { *; }
+-keep interface com.keralatechreach.mobigpt.image.StableDiffusionEngine$ProgressListener { *; }

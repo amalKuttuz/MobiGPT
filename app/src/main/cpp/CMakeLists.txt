@@ -1,40 +1,48 @@
-# CMakeLists.txt for MobiGPT - Based on llama.cpp Android example
+# CMakeLists.txt for MobiGPT native engines.
 cmake_minimum_required(VERSION 3.22.1)
-
-# Declare the project name
 project("mobigpt-llama")
 
-# Android 16KB page size support
-# Modern Android devices (Android 15+) may use 16KB memory pages
-# This ensures compatibility with both 4KB and 16KB page sizes
 if(ANDROID)
-    # Add linker flags for 16KB page size compatibility
     add_link_options(-Wl,-z,max-page-size=16384)
-    
-    # Ensure proper alignment for 16KB pages
     add_compile_definitions(GGML_USE_16KB_PAGES=1)
-    
-    message(STATUS "Android 16KB page size support enabled")
 endif()
 
-# Add llama.cpp subdirectory - builds the main llama library
 add_subdirectory(llama.cpp)
 
-# Create our native library using the proven llama-android implementation
 add_library(${CMAKE_PROJECT_NAME} SHARED
-    # Proven llama-android implementation
     llama-android.cpp
-    # Our JNI wrapper for package mapping
     mobigpt-llama-jni.cpp
 )
+target_link_libraries(${CMAKE_PROJECT_NAME} llama common android log)
 
-# Link libraries - same as the working Android example
-target_link_libraries(${CMAKE_PROJECT_NAME}
-    # llama.cpp libraries
-    llama
-    common
-    
-    # Android libraries
-    android
-    log
-)
+# The image engine is built for 64-bit Android only. Chat remains available on
+# the other ABIs; Kotlin checks for this library before exposing generation.
+if(ANDROID AND (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64"))
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stable-diffusion.cpp/CMakeLists.txt")
+        set(SD_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+        set(SD_BUILD_SHARED_GGML_LIB OFF CACHE BOOL "" FORCE)
+        set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(SD_BUILD_PCH OFF CACHE BOOL "" FORCE)
+        set(SD_OPENSSL OFF CACHE BOOL "" FORCE)
+        set(SD_WEBP OFF CACHE BOOL "" FORCE)
+        set(SD_WEBM OFF CACHE BOOL "" FORCE)
+        set(SD_OPENCL OFF CACHE BOOL "" FORCE)
+        set(SD_VULKAN OFF CACHE BOOL "" FORCE)
+        set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+        set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+        set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+        add_subdirectory(stable-diffusion.cpp)
+
+        add_library(mobigpt-image SHARED image-generation-jni.cpp)
+        target_include_directories(mobigpt-image PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/stable-diffusion.cpp/include"
+        )
+        target_compile_features(mobigpt-image PRIVATE cxx_std_17)
+        target_link_options(mobigpt-image PRIVATE -Wl,-z,max-page-size=16384)
+        target_link_libraries(mobigpt-image PRIVATE stable-diffusion android log)
+    else()
+        message(WARNING "stable-diffusion.cpp submodule is missing. Run git submodule update --init --recursive.")
+    endif()
+endif()
