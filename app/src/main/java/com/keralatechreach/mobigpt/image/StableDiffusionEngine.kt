@@ -20,6 +20,7 @@ class StableDiffusionEngine {
     external fun nativeGenerate(
         context: Long, prompt: String, negativePrompt: String,
         width: Int, height: Int, steps: Int, cfg: Float, seed: Long,
+        sampler: String, scheduler: String, clipSkip: Int,
         listener: ProgressListener
     ): Bitmap?
     external fun nativeCancel(context: Long)
