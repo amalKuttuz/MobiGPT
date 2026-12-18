@@ -17,7 +17,9 @@ data class ImageModelSpec(
     val clipSkip: Int = -1,
     val defaultSteps: Int = 6,
     val minSteps: Int = 4,
-    val maxSteps: Int = 8
+    val maxSteps: Int = 8,
+    val expectedSizeBytes: Long? = null,
+    val expectedSha256: String? = null
 )
 
 object ImageModelCatalog {
@@ -57,7 +59,9 @@ object ImageModelCatalog {
             clipSkip = 1,
             defaultSteps = 6,
             minSteps = 4,
-            maxSteps = 8
+            maxSteps = 8,
+            expectedSizeBytes = 1570410496L,
+            expectedSha256 = "04b3a83ff7511dca57e4733d7093f3f5eefd6dc88b1b44ed97279119ccecfa26"
         ),
         ImageModelSpec(
             "anything-v5-q4",
@@ -74,7 +78,9 @@ object ImageModelCatalog {
             clipSkip = 2,
             defaultSteps = 20,
             minSteps = 4,
-            maxSteps = 50
+            maxSteps = 50,
+            expectedSizeBytes = 1570410496L,
+            expectedSha256 = "9f2facb57132e1c0714262d1d562e334d1f05da259a2a424c3c5b2ee0ae108f2"
         )
     )
 
