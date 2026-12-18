@@ -12,6 +12,8 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.graphics.drawable.GradientDrawable
 import android.widget.*
 import android.text.Editable
 import android.text.TextWatcher
@@ -50,6 +52,11 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var manageModelsButton: MaterialButton
     private lateinit var preview: ImageView
     private lateinit var previewPlaceholder: TextView
+    private lateinit var shimmerPreview: ImagePreviewShimmerView
+    private lateinit var promptBubble: TextView
+    private lateinit var optionsPanel: LinearLayout
+    private lateinit var optionsToggle: MaterialButton
+    private lateinit var cancelButton: MaterialButton
     private lateinit var modelName: TextView
     private lateinit var modelMeta: TextView
     private lateinit var modelState: TextView
@@ -87,60 +94,66 @@ class ImageStudioActivity : AppCompatActivity() {
     }
 
     private fun buildScreen() {
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface)) }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
+        }
         val toolbar = MaterialToolbar(this).apply {
             title = "Image Studio"
             setNavigationIcon(android.R.drawable.ic_media_previous)
             setNavigationOnClickListener { finish() }
             setTitleTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface))
             setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
+            subtitle = "Create images offline"
         }
-        page.addView(toolbar, LinearLayout.LayoutParams(-1, dp(56)))
-        val scroll = ScrollView(this)
+        page.addView(toolbar, LinearLayout.LayoutParams(-1, dp(60)))
+
+        val scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(28))
+            setPadding(dp(16), dp(12), dp(16), dp(18))
         }
         scroll.addView(content)
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(page)
 
-        text(content, "Create images on your device", 20f, true)
-        text(content, "Offline text-to-image generation. Your prompt and image stay on this phone.", 13f, false)
+        text(content, "What should we create?", 21f, true)
+        text(content, "Describe an image and MobiGPT will create it on your phone.", 13f, false)
 
         val modelCard = card(content)
         val modelRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
         modelCard.addView(modelRow)
         val modelInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        text(modelInfo, "IMAGE MODEL", 11f, true)
-        modelName = text(modelInfo, "No model selected", 16f, true)
+        text(modelInfo, "IMAGE MODEL", 10f, true)
+        modelName = text(modelInfo, "No model selected", 15f, true)
         modelMeta = text(modelInfo, "Download or import a model to begin", 12f, false)
-        modelState = text(modelInfo, "Not ready", 12f, false)
+        modelState = text(modelInfo, "Not ready", 11f, false)
         modelRow.addView(modelInfo)
         manageModelsButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Manage models"
+            text = "Models"
             setOnClickListener { if (!stageBusy) modelsLauncher.launch(Intent(this@ImageStudioActivity, ImageModelsActivity::class.java)) }
         }
         modelRow.addView(manageModelsButton)
 
-        text(content, "Prompt", 15f, true)
-        prompt = field("Describe the image you want to create", 4)
-        content.addView(promptLayout("Image description", prompt), marginParams(bottom = 12))
-        text(content, "Negative prompt", 15f, true)
-        negative = field("What should not appear in the image", 2)
-        content.addView(promptLayout("Optional", negative), marginParams(bottom = 14))
+        // Conversation-style history: the submitted prompt is shown as a user bubble,
+        // followed by the assistant's generation status and image result.
+        val conversation = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(conversation, marginParams(top = 10))
+        promptBubble = TextView(this).apply {
+            textSize = 14f
+            setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(resolveColor(com.google.android.material.R.attr.colorSurfaceVariant))
+            }
+            visibility = View.GONE
+            maxWidth = resources.displayMetrics.widthPixels - dp(72)
+        }
+        val userRow = LinearLayout(this).apply { gravity = Gravity.END; addView(promptBubble, LinearLayout.LayoutParams(-2, -2)) }
+        conversation.addView(userRow, marginParams(bottom = 10))
 
-        val settings = card(content)
-        text(settings, "GENERATION SETTINGS", 11f, true)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        steps = field("6", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("6") }
-        seed = field("-1 = random", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED; setText("-1") }
-        val a = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(label("Steps (4–8)")); addView(promptLayout("6", steps)) }
-        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(label("Seed")); addView(promptLayout("Random", seed)) }
-        row.addView(a); row.addView(b); settings.addView(row)
-        text(settings, "512 × 512 · LCM sampler · 4–8 steps", 12f, false)
-
-        val statusCard = card(content)
+        val statusCard = card(conversation)
         val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val spinner = ProgressBar(this).apply { visibility = View.GONE; isIndeterminate = true }
         statusRow.addView(spinner, LinearLayout.LayoutParams(dp(22), dp(22)))
@@ -150,41 +163,106 @@ class ImageStudioActivity : AppCompatActivity() {
         statusRow.addView(statusTexts)
         statusCard.addView(statusRow)
         progress = LinearProgressIndicator(this).apply { visibility = View.GONE; isIndeterminate = false; max = 100 }
-        statusCard.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(12) })
+        statusCard.addView(progress, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(10) })
 
-        generateButton = MaterialButton(this).apply {
-            text = "Generate image"
-            setIconResource(android.R.drawable.ic_menu_camera)
-            setOnClickListener { generate() }
+        val resultCard = card(conversation)
+        text(resultCard, "MOBIGPT IMAGE", 10f, true)
+        val previewFrame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(resolveColor(com.google.android.material.R.attr.colorSurfaceVariant))
+            }
+            clipToOutline = true
         }
-        content.addView(generateButton, marginParams(bottom = 8))
-        val cancel = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Cancel generation"
-            visibility = View.GONE
-            setOnClickListener { studioViewModel.cancel() }
-        }
-        content.addView(cancel, marginParams(bottom = 14))
-        generateButton.tag = cancel
-
-        val resultCard = card(content)
-        text(resultCard, "RESULT", 11f, true)
         preview = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
-            minimumHeight = dp(220)
-            setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurfaceVariant))
+            minimumHeight = dp(240)
             contentDescription = "Generated image preview"
         }
-        resultCard.addView(preview, LinearLayout.LayoutParams(-1, dp(300)))
-        previewPlaceholder = text(resultCard, "Your generated image will appear here.", 13f, false).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(12), dp(8), dp(12)) }
+        previewFrame.addView(preview, FrameLayout.LayoutParams(-1, dp(300)))
+        shimmerPreview = ImagePreviewShimmerView(this).apply { visibility = View.GONE }
+        previewFrame.addView(shimmerPreview, FrameLayout.LayoutParams(-1, dp(300)))
+        resultCard.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(300)))
+        previewPlaceholder = text(resultCard, "Your generated image will appear here.", 13f, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(8))
+        }
         val save = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Save image to gallery"
+            text = "Save image"
             isEnabled = false
             setOnClickListener { lastBitmap?.let { bitmap -> if (saveToGallery(bitmap) != null) showStatus("Image saved", "Saved to Pictures/MobiGPT.", 100, false) else showError("Could not save image", IllegalStateException("Android could not write the image to the gallery. Check available storage and try again.")) } }
         }
         resultCard.addView(save)
         preview.tag = save
-        text(content, "Tip: first generation can take longer while the model is loaded into memory.", 12f, false)
+
+        // ChatGPT-style sticky composer at the bottom; advanced controls stay available
+        // behind the options toggle instead of taking up the conversation area.
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
+            elevation = dp(8).toFloat()
+        }
+        page.addView(composer, LinearLayout.LayoutParams(-1, -2))
+        val composerCard = MaterialCardView(this).apply {
+            radius = dp(22).toFloat()
+            cardElevation = 0f
+            strokeWidth = dp(1)
+            setStrokeColor(resolveColor(com.google.android.material.R.attr.colorOutlineVariant))
+            setCardBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
+        }
+        composer.addView(composerCard)
+        val composerInner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
+        composerCard.addView(composerInner)
+        prompt = field("Message Image Studio… describe your image", 2).apply {
+            minLines = 1
+            maxLines = 5
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+        }
+        composerInner.addView(promptLayout("Describe your image", prompt))
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        optionsToggle = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTextButtonStyle).apply {
+            text = "＋ Options"
+            setOnClickListener {
+                optionsPanel.visibility = if (optionsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                text = if (optionsPanel.visibility == View.VISIBLE) "− Options" else "＋ Options"
+            }
+        }
+        actionRow.addView(optionsToggle, LinearLayout.LayoutParams(0, -2, 1f))
+        generateButton = MaterialButton(this).apply {
+            text = "Generate"
+            setIconResource(android.R.drawable.ic_menu_send)
+            setOnClickListener { generate() }
+        }
+        actionRow.addView(generateButton)
+        composerInner.addView(actionRow)
+
+        optionsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        composerInner.addView(optionsPanel)
+        text(optionsPanel, "NEGATIVE PROMPT", 10f, true)
+        negative = field("Things to avoid in the image", 2)
+        optionsPanel.addView(promptLayout("Optional", negative), marginParams(bottom = 8))
+        val settings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        steps = field("6", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("6") }
+        seed = field("-1", 1).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED; setText("-1") }
+        val stepsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(label("Steps (4–8)")); addView(promptLayout("6", steps)) }
+        val seedBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) }; addView(label("Seed (-1 = random)")); addView(promptLayout("Random", seed)) }
+        settings.addView(stepsBox); settings.addView(seedBox)
+        optionsPanel.addView(settings)
+        text(optionsPanel, "512 × 512 · LCM sampler · CPU generation", 11f, false)
+
+        cancelButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Cancel generation"
+            visibility = View.GONE
+            setOnClickListener { studioViewModel.cancel() }
+        }
+        composer.addView(cancelButton, marginParams(top = 4))
+        text(composer, "Runs locally · Your prompt and image stay on this device.", 10f, false)
         updateGenerateEnabled()
     }
 
@@ -202,6 +280,10 @@ class ImageStudioActivity : AppCompatActivity() {
                     if (seed.text?.toString() != state.seed) seed.setText(state.seed)
                     showStatus(state.statusTitle, state.statusDetail, state.progressPercent, state.busy)
                     setBusy(state.busy)
+                    if (state.prompt.isNotBlank() && (state.busy || state.bitmap != null)) {
+                        promptBubble.text = state.prompt
+                        promptBubble.visibility = View.VISIBLE
+                    }
                     if (state.bitmap != null) {
                         lastRenderedBitmap = state.bitmap
                         lastBitmap = state.bitmap
@@ -267,7 +349,10 @@ class ImageStudioActivity : AppCompatActivity() {
         manageModelsButton.isEnabled = !value
         prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
         generateButton.isEnabled = !value && selected != null && StableDiffusionEngine.isAvailable
-        (generateButton.tag as? View)?.visibility = if (value) View.VISIBLE else View.GONE
+        cancelButton.visibility = if (value) View.VISIBLE else View.GONE
+        shimmerPreview.visibility = if (value) View.VISIBLE else View.GONE
+        if (value) shimmerPreview.startShimmer() else shimmerPreview.stopShimmer()
+        if (value) previewPlaceholder.visibility = View.GONE else if (lastBitmap == null) previewPlaceholder.visibility = View.VISIBLE
         updateGenerateEnabled()
     }
     private fun showStatus(title: String, detail: String, percent: Int?, active: Boolean) {
@@ -309,7 +394,7 @@ class ImageStudioActivity : AppCompatActivity() {
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)) }
         wrapper.addView(inner); parent.addView(wrapper, marginParams(bottom = 10)); return inner
     }
-    private fun marginParams(bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }
+    private fun marginParams(bottom: Int = 0, top: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom); topMargin = dp(top) }
     private fun resolveColor(attr: Int): Int { val a = theme.obtainStyledAttributes(intArrayOf(attr)); val c = a.getColor(0, 0xffeeeeee.toInt()); a.recycle(); return c }
     private fun formatBytes(n: Long) = String.format(Locale.US, "%.2f GB", n / 1073741824.0)
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
