@@ -49,7 +49,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var statusDetail: TextView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var generateButton: MaterialButton
-    private lateinit var manageModelsButton: MaterialButton
+    private lateinit var modelPicker: View
     private lateinit var preview: ImageView
     private lateinit var shimmerPreview: ImagePreviewShimmerView
     private lateinit var promptBubble: TextView
@@ -123,37 +123,62 @@ class ImageStudioActivity : AppCompatActivity() {
             setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
         }
         header.addView(toolbar, LinearLayout.LayoutParams(-1, dp(52)))
-        val modelBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), 0, dp(12), dp(8))
-        }
-        val modelChip = MaterialCardView(this).apply {
-            radius = dp(18).toFloat()
+        // Match the main MobiGPT chat model selector: one full-width,
+        // tappable model identity panel instead of a chip plus separate button.
+        val modelCard = MaterialCardView(this).apply {
+            radius = dp(16).toFloat()
             cardElevation = 0f
             strokeWidth = dp(1)
             setStrokeColor(resolveColor(com.google.android.material.R.attr.colorOutlineVariant))
             setCardBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurfaceVariant))
+            isClickable = true
+            isFocusable = true
         }
-        val chipText = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+        val modelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(9), dp(12), dp(9))
         }
-        modelName = text(chipText, "No model selected", 12f, true)
-        modelMeta = text(chipText, "Choose a model", 10f, false)
-        modelState = text(chipText, "Not ready", 10f, false)
-        modelChip.addView(chipText)
-        modelBar.addView(modelChip, LinearLayout.LayoutParams(0, -2, 1f))
-        manageModelsButton = MaterialButton(this).apply {
-            text = "Models"
-            minWidth = 0
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener {
-                if (!stageBusy) modelsLauncher.launch(Intent(this@ImageStudioActivity, ImageModelsActivity::class.java))
+        val modelAvatar = TextView(this).apply {
+            text = "✦"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(resolveColor(com.google.android.material.R.attr.colorOnPrimaryContainer))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(resolveColor(com.google.android.material.R.attr.colorPrimaryContainer))
             }
         }
-        modelBar.addView(manageModelsButton)
+        modelRow.addView(modelAvatar, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val modelText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(12)
+                marginEnd = dp(8)
+            }
+        }
+        modelName = text(modelText, "Select image model", 14f, true)
+        modelMeta = text(modelText, "Choose a local GGUF model", 11f, false)
+        modelState = text(modelText, "MODEL REQUIRED", 10f, true)
+        modelRow.addView(modelText)
+        val modelChevron = TextView(this).apply {
+            text = "›"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+        }
+        modelRow.addView(modelChevron, LinearLayout.LayoutParams(dp(24), dp(40)))
+        modelCard.addView(modelRow)
+        modelPicker = modelCard
+        modelCard.setOnClickListener {
+            if (!stageBusy) modelsLauncher.launch(Intent(this@ImageStudioActivity, ImageModelsActivity::class.java))
+        }
+        val modelBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(10))
+        }
+        modelBar.addView(modelCard, LinearLayout.LayoutParams(-1, -2))
         header.addView(modelBar)
         page.addView(header)
 
@@ -543,15 +568,15 @@ class ImageStudioActivity : AppCompatActivity() {
             steps.hint = "6"
             generationInfo.text = "512 × 512 · LCM sampler · CPU generation"
         }
-        modelName.text = selected?.name ?: "No model selected"
-        modelMeta.text = selected?.let { "${formatBytes(it.bytes)} · Stored on this device" } ?: "Download or import a model to begin"
+        modelName.text = selected?.name ?: "Select image model"
+        modelMeta.text = selected?.let { "${formatBytes(it.bytes)} · GGUF · On-device" } ?: "Download or import a compatible GGUF"
         val memory = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
         modelState.text = when {
-            selected == null -> "Model required · Download or import a GGUF model"
-            !StableDiffusionEngine.isAvailable -> "Engine unavailable · Native image library did not load in this build"
-            memory.totalMem < 6L * 1024L * 1024L * 1024L -> "Limited device memory · 6 GB RAM recommended"
-            else -> "Ready to generate offline"
+            selected == null -> "MODEL REQUIRED"
+            !StableDiffusionEngine.isAvailable -> "ENGINE UNAVAILABLE"
+            memory.totalMem < 6L * 1024L * 1024L * 1024L -> "LIMITED DEVICE MEMORY"
+            else -> "READY · OFFLINE"
         }
         updateGenerateEnabled()
     }
@@ -578,7 +603,7 @@ class ImageStudioActivity : AppCompatActivity() {
             emptyState.visibility = View.GONE
             conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
         }
-        manageModelsButton.isEnabled = !value
+        modelPicker.isEnabled = !value
         prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
         generateButton.setIconResource(if (value) com.keralatechreach.mobigpt.R.drawable.ic_stop_24 else com.keralatechreach.mobigpt.R.drawable.ic_send_24)
         generateButton.contentDescription = when { !value -> "Generate image"; cancelling -> "Stopping generation"; else -> "Stop generation" }
