@@ -69,12 +69,14 @@ class ImageStudioViewModel : ViewModel() {
             return
         }
         autoSavePending = false
+        // Publish busy synchronously before launching so a rapid double-tap
+        // cannot start two native generation jobs.
+        mutableState.value = input.copy(
+            busy = true, cancelling = false, statusTitle = "Loading model into memory",
+            statusDetail = "Reading model weights. This may take a while on the first run.",
+            progressPercent = null, error = null
+        )
         generationJob = viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(
-                busy = true, cancelling = false, statusTitle = "Loading model into memory",
-                statusDetail = "Reading model weights. This may take a while on the first run.",
-                progressPercent = null, error = null
-            )
             try {
                 val bitmap = withContext(Dispatchers.IO) {
                     val reusableHandle = synchronized(contextLock) {
