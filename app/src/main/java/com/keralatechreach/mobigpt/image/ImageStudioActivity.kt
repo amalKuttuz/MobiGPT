@@ -51,12 +51,10 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var generateButton: MaterialButton
     private lateinit var manageModelsButton: MaterialButton
     private lateinit var preview: ImageView
-    private lateinit var previewPlaceholder: TextView
     private lateinit var shimmerPreview: ImagePreviewShimmerView
     private lateinit var promptBubble: TextView
     private lateinit var optionsPanel: LinearLayout
     private lateinit var optionsToggle: MaterialButton
-    private lateinit var cancelButton: MaterialButton
     private lateinit var modelName: TextView
     private lateinit var modelMeta: TextView
     private lateinit var modelState: TextView
@@ -64,6 +62,8 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var generationInfo: TextView
     private lateinit var generationSpinner: ProgressBar
     private lateinit var assistantRow: LinearLayout
+    private lateinit var previewFrame: FrameLayout
+    private lateinit var resultActions: LinearLayout
     private lateinit var emptyState: View
     private var selected: ImageModelRepository.Installed? = null
     private var lastRenderedBitmap: Bitmap? = null
@@ -261,7 +261,7 @@ class ImageStudioActivity : AppCompatActivity() {
             bottomMargin = dp(10)
         })
 
-        val previewFrame = FrameLayout(this).apply {
+        previewFrame = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
                 setColor(resolveColor(com.google.android.material.R.attr.colorSurfaceVariant))
@@ -279,15 +279,7 @@ class ImageStudioActivity : AppCompatActivity() {
         shimmerPreview = ImagePreviewShimmerView(this).apply { visibility = View.GONE }
         previewFrame.addView(shimmerPreview, FrameLayout.LayoutParams(-1, previewHeight))
         assistantContent.addView(previewFrame, LinearLayout.LayoutParams(-1, -2))
-        previewPlaceholder = TextView(this).apply {
-            text = "Your generated image will appear here."
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-        assistantContent.addView(previewPlaceholder)
-        val resultActions = LinearLayout(this).apply {
+        resultActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -312,7 +304,9 @@ class ImageStudioActivity : AppCompatActivity() {
             setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
         }
         resultActions.addView(imageInfo)
+        resultActions.visibility = View.GONE
         assistantContent.addView(resultActions)
+        previewFrame.visibility = View.GONE
         preview.tag = save
         assistantRow.addView(assistantContent)
         assistantRow.visibility = View.GONE
@@ -365,12 +359,21 @@ class ImageStudioActivity : AppCompatActivity() {
         }
         actionRow.addView(optionsToggle, LinearLayout.LayoutParams(-2, dp(42)))
         generateButton = MaterialButton(this).apply {
-            text = "Generate"
+            text = null
+            contentDescription = "Generate image"
+            tooltipText = "Generate image"
             minWidth = 0
-            setIconResource(android.R.drawable.ic_menu_send)
-            setOnClickListener { generate() }
+            insetTop = 0
+            insetBottom = 0
+            iconSize = dp(22)
+            cornerRadius = dp(24)
+            setPadding(0, 0, 0, 0)
+            setIconResource(com.keralatechreach.mobigpt.R.drawable.ic_send_24)
+            iconTint = android.content.res.ColorStateList.valueOf(resolveColor(com.google.android.material.R.attr.colorOnPrimary))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(resolveColor(com.google.android.material.R.attr.colorPrimary))
+            setOnClickListener { if (stageBusy) studioViewModel.cancel() else generate() }
         }
-        actionRow.addView(generateButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(10) })
+        actionRow.addView(generateButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) })
         composerInner.addView(actionRow)
 
         optionsPanel = LinearLayout(this).apply {
@@ -409,12 +412,6 @@ class ImageStudioActivity : AppCompatActivity() {
         optionsPanel.addView(settings)
         generationInfo = text(optionsPanel, "512 × 512 · CPU generation", 11f, false)
 
-        cancelButton = MaterialButton(this).apply {
-            text = "Cancel generation"
-            visibility = View.GONE
-            setOnClickListener { studioViewModel.cancel() }
-        }
-        composer.addView(cancelButton, marginParams(top = 2))
         val privacyNote = TextView(this).apply {
             text = "Runs locally on your device"
             textSize = 10f
@@ -451,12 +448,12 @@ class ImageStudioActivity : AppCompatActivity() {
                     if (steps.text?.toString() != state.steps) steps.setText(state.steps)
                     if (seed.text?.toString() != state.seed) seed.setText(state.seed)
                     showStatus(state.statusTitle, state.statusDetail, state.progressPercent, state.busy)
-                    setBusy(state.busy)
+                    setBusy(state.busy, state.cancelling)
                     if (state.busy || state.bitmap != null || state.error != null) {
                         assistantRow.visibility = View.VISIBLE
                         emptyState.visibility = View.GONE
                     }
-                    if (state.prompt.isNotBlank() && (state.busy || state.bitmap != null)) {
+                    if (state.prompt.isNotBlank() && (state.busy || state.bitmap != null || state.error != null)) {
                         promptBubble.text = state.prompt
                         promptBubble.visibility = View.VISIBLE
                         emptyState.visibility = View.GONE
@@ -465,7 +462,8 @@ class ImageStudioActivity : AppCompatActivity() {
                         lastRenderedBitmap = state.bitmap
                         lastBitmap = state.bitmap
                         preview.setImageBitmap(state.bitmap)
-                        previewPlaceholder.visibility = View.GONE
+                        previewFrame.visibility = View.VISIBLE
+                        resultActions.visibility = View.VISIBLE
                         (preview.tag as? MaterialButton)?.isEnabled = true
                         if (studioViewModel.claimAutoSave()) {
                             val saved = saveToGallery(state.bitmap)
@@ -523,9 +521,13 @@ class ImageStudioActivity : AppCompatActivity() {
         updateGenerateEnabled()
     }
     private fun updateGenerateEnabled() {
+        if (stageBusy) {
+            generateButton.isEnabled = !studioViewModel.state.value.cancelling
+            return
+        }
         val mem = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mem)
-        generateButton.isEnabled = !stageBusy && selected != null && StableDiffusionEngine.isAvailable && mem.totalMem >= 6L * 1024 * 1024 * 1024
+        generateButton.isEnabled = selected != null && StableDiffusionEngine.isAvailable && mem.totalMem >= 6L * 1024 * 1024 * 1024
     }
     private fun generate() {
         val model = selected ?: run { showStatus("No model selected", "Open Manage models and download or import a GGUF model.", null, false); return }
@@ -534,7 +536,7 @@ class ImageStudioActivity : AppCompatActivity() {
         if (memory.availMem < 2200L * 1024L * 1024L) { showError("Not enough free memory", IllegalStateException("Only ${formatBytes(memory.availMem)} RAM is currently available. Close other apps or unload the chat model and retry.")); return }
         studioViewModel.generate(model.path)
     }
-    private fun setBusy(value: Boolean) {
+    private fun setBusy(value: Boolean, cancelling: Boolean = studioViewModel.state.value.cancelling) {
         stageBusy = value
         if (value) {
             assistantRow.visibility = View.VISIBLE
@@ -542,12 +544,15 @@ class ImageStudioActivity : AppCompatActivity() {
         }
         manageModelsButton.isEnabled = !value
         prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
-        generateButton.isEnabled = !value && selected != null && StableDiffusionEngine.isAvailable
-        cancelButton.visibility = if (value) View.VISIBLE else View.GONE
+        generateButton.setIconResource(if (value) com.keralatechreach.mobigpt.R.drawable.ic_stop_24 else com.keralatechreach.mobigpt.R.drawable.ic_send_24)
+        generateButton.contentDescription = when { !value -> "Generate image"; cancelling -> "Stopping generation"; else -> "Stop generation" }
+        generateButton.tooltipText = generateButton.contentDescription
+        generateButton.alpha = if (cancelling) 0.65f else 1f
+        previewFrame.visibility = if (value || lastBitmap != null) View.VISIBLE else View.GONE
+        resultActions.visibility = if (lastBitmap != null) View.VISIBLE else View.GONE
         generationSpinner.visibility = if (value) View.VISIBLE else View.GONE
         shimmerPreview.visibility = if (value) View.VISIBLE else View.GONE
         if (value) shimmerPreview.startShimmer() else shimmerPreview.stopShimmer()
-        if (value) previewPlaceholder.visibility = View.GONE else if (lastBitmap == null) previewPlaceholder.visibility = View.VISIBLE
         updateGenerateEnabled()
     }
     private fun showStatus(title: String, detail: String, percent: Int?, active: Boolean) {
