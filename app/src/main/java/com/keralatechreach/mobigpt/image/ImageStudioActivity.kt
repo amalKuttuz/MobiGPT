@@ -62,6 +62,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var generationInfo: TextView
     private lateinit var generationSpinner: ProgressBar
     private lateinit var assistantRow: LinearLayout
+    private lateinit var conversationScroll: ScrollView
     private lateinit var previewFrame: FrameLayout
     private lateinit var resultActions: LinearLayout
     private lateinit var emptyState: View
@@ -155,7 +156,7 @@ class ImageStudioActivity : AppCompatActivity() {
         header.addView(modelBar)
         page.addView(header)
 
-        val scroll = ScrollView(this).apply {
+        conversationScroll = ScrollView(this).apply {
             clipToPadding = false
             isFillViewport = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -166,8 +167,8 @@ class ImageStudioActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(16))
         }
-        scroll.addView(conversation, FrameLayout.LayoutParams(-1, -2))
-        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        conversationScroll.addView(conversation, FrameLayout.LayoutParams(-1, -2))
+        page.addView(conversationScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // Empty state is intentionally small; it disappears once a prompt is sent.
         val intro = LinearLayout(this).apply {
@@ -465,13 +466,20 @@ class ImageStudioActivity : AppCompatActivity() {
                         previewFrame.visibility = View.VISIBLE
                         resultActions.visibility = View.VISIBLE
                         (preview.tag as? MaterialButton)?.isEnabled = true
+                        conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
                         if (studioViewModel.claimAutoSave()) {
                             val saved = saveToGallery(state.bitmap)
-                            if (saved != null) showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
-                            else showError("Image created, but could not save it", IllegalStateException("The image is ready in the preview. Check available storage, then use Save image to retry."))
+                            if (saved != null) {
+                                (preview.tag as? MaterialButton)?.text = "Save another copy"
+                                showStatus("Generation complete", "Image saved to Pictures/MobiGPT.", 100, false)
+                            } else {
+                                (preview.tag as? MaterialButton)?.text = "Save image"
+                                showError("Image created, but could not save it", IllegalStateException("The image is ready in the preview. Check available storage, then use Save image to retry."))
+                            }
                         }
                     }
                     if (state.error != null) {
+                        conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
                         val error = state.error
                         studioViewModel.clearError()
                         showError("Image generation failed", IllegalStateException(error))
@@ -541,6 +549,7 @@ class ImageStudioActivity : AppCompatActivity() {
         if (value) {
             assistantRow.visibility = View.VISIBLE
             emptyState.visibility = View.GONE
+            conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
         }
         manageModelsButton.isEnabled = !value
         prompt.isEnabled = !value; negative.isEnabled = !value; steps.isEnabled = !value; seed.isEnabled = !value
