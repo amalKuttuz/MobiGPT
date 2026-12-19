@@ -63,6 +63,7 @@ class ImageStudioActivity : AppCompatActivity() {
     private lateinit var generationSpinner: ProgressBar
     private lateinit var assistantRow: LinearLayout
     private lateinit var conversationScroll: ScrollView
+    private lateinit var composerScroll: ScrollView
     private lateinit var previewFrame: FrameLayout
     private lateinit var resultActions: LinearLayout
     private lateinit var emptyState: View
@@ -320,7 +321,15 @@ class ImageStudioActivity : AppCompatActivity() {
             setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorSurface))
             elevation = dp(8).toFloat()
         }
-        page.addView(composer, LinearLayout.LayoutParams(-1, -2))
+        composerScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        composerScroll.addView(composer, FrameLayout.LayoutParams(-1, -2))
+        page.addView(composerScroll, LinearLayout.LayoutParams(-1, -2))
         val composerCard = MaterialCardView(this).apply {
             radius = dp(24).toFloat()
             cardElevation = 0f
@@ -425,11 +434,29 @@ class ImageStudioActivity : AppCompatActivity() {
         // Apply system-bar insets to the screen container, not the toolbar content.
         // This prevents the status bar from drawing over the title on edge-to-edge devices.
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(page) { view, insets ->
+            val imeType = androidx.core.view.WindowInsetsCompat.Type.ime()
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            view.setPadding(0, bars.top, 0, 0)
-            composer.setPadding(dp(12), dp(8), dp(12), max(dp(6), bars.bottom))
+            val ime = insets.getInsets(imeType)
+            val keyboardVisible = insets.isVisible(imeType)
+            view.setPadding(0, bars.top, 0, if (keyboardVisible) max(bars.bottom, ime.bottom) else bars.bottom)
+            composer.setPadding(dp(12), dp(8), dp(12), dp(6))
+            val availableHeight = (view.height - if (keyboardVisible) ime.bottom else 0).coerceAtLeast(dp(240))
+            val desiredHeight = if (keyboardVisible) minOf(composer.measuredHeight.coerceAtLeast(dp(120)), (availableHeight * 0.58f).toInt()) else ViewGroup.LayoutParams.WRAP_CONTENT
+            val params = composerScroll.layoutParams
+            if (params.height != desiredHeight) { params.height = desiredHeight; composerScroll.layoutParams = params }
             insets
         }
+        val inputFocusListener = View.OnFocusChangeListener { focused, hasFocus ->
+            if (hasFocus) composerScroll.post {
+                val location = IntArray(2)
+                focused.getLocationInWindow(location)
+                val composerLocation = IntArray(2)
+                composerScroll.getLocationInWindow(composerLocation)
+                val bottom = location[1] - composerLocation[1] + focused.height
+                if (bottom > composerScroll.height) composerScroll.smoothScrollBy(0, bottom - composerScroll.height + dp(16))
+            }
+        }
+        listOf(prompt, negative, steps, seed).forEach { it.onFocusChangeListener = inputFocusListener }
         androidx.core.view.ViewCompat.requestApplyInsets(page)
 
         setContentView(page)
