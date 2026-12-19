@@ -142,7 +142,7 @@ class ImageStudioViewModel : ViewModel() {
                 autoSavePending = true
                 mutableState.value = mutableState.value.copy(bitmap = image, statusTitle = "Generation complete", statusDetail = "Image generated successfully.", progressPercent = 100)
             } catch (e: kotlinx.coroutines.CancellationException) {
-                mutableState.value = mutableState.value.copy(statusTitle = "Generation cancelled", statusDetail = "The generation was stopped. You can try again.", progressPercent = null, cancelling = false)
+                mutableState.value = mutableState.value.copy(statusTitle = "Generation cancelled", statusDetail = "The generation was stopped. You can try again.", progressPercent = null)
                 throw e
             } catch (e: Exception) {
                 val message = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
