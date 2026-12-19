@@ -67,7 +67,7 @@ class ImageModelsActivity : AppCompatActivity() {
             val isSelected = selectedPath == model.path
             val c = card(catalog)
             text(c, model.name, 16f, true)
-            text(c, "\${formatBytes(model.bytes)} · GGUF · Stored offline", 12f, false)
+            text(c, "${formatBytes(model.bytes)} · GGUF · Stored offline", 12f, false)
             if (profile != null) {
                 statusLine(c, "PROFILE MATCHED · LOAD TEST REQUIRED", 0xff2e7d32.toInt())
                 text(c, "A MobiGPT generation profile matches this filename. Native engine compatibility is confirmed only after loading.", 12f, false)
@@ -95,7 +95,7 @@ class ImageModelsActivity : AppCompatActivity() {
             val c = card(catalog)
             text(c, spec.title, 16f, true)
             statusLine(c, "MOBIGPT PROFILE AVAILABLE", 0xff2e7d32.toInt())
-            text(c, "\${spec.size} · \${spec.ramGb} GB+ RAM recommended", 12f, false)
+            text(c, "${spec.size} · ${spec.ramGb} GB+ RAM recommended", 12f, false)
             text(c, spec.note, 12f, false)
             text(c, "GGUF · SD 1.5 family · Profile includes sampler and generation settings. Native load test is still required on the device.", 11f, false)
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
