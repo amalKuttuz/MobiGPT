@@ -24,6 +24,7 @@ data class ImageStudioUiState(
     val statusDetail: String = "Choose a model and enter a prompt.",
     val progressPercent: Int? = null,
     val busy: Boolean = false,
+    val cancelling: Boolean = false,
     val bitmap: Bitmap? = null,
     val error: String? = null
 )
@@ -70,7 +71,7 @@ class ImageStudioViewModel : ViewModel() {
         autoSavePending = false
         generationJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
-                busy = true, statusTitle = "Loading model into memory",
+                busy = true, cancelling = false, statusTitle = "Loading model into memory",
                 statusDetail = "Reading model weights. This may take a while on the first run.",
                 progressPercent = null, error = null
             )
@@ -133,13 +134,13 @@ class ImageStudioViewModel : ViewModel() {
                 autoSavePending = true
                 mutableState.value = mutableState.value.copy(bitmap = image, statusTitle = "Generation complete", statusDetail = "Image generated successfully.", progressPercent = 100)
             } catch (e: kotlinx.coroutines.CancellationException) {
-                mutableState.value = mutableState.value.copy(statusTitle = "Generation cancelled", statusDetail = "The generation was stopped. You can try again.", progressPercent = null)
+                mutableState.value = mutableState.value.copy(statusTitle = "Generation cancelled", statusDetail = "The generation was stopped. You can try again.", progressPercent = null, cancelling = false)
                 throw e
             } catch (e: Exception) {
                 val message = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                 mutableState.value = mutableState.value.copy(statusTitle = "Image generation failed", statusDetail = message, progressPercent = null, error = message)
             } finally {
-                mutableState.value = mutableState.value.copy(busy = false)
+                mutableState.value = mutableState.value.copy(busy = false, cancelling = false)
             }
         }
     }
@@ -148,7 +149,7 @@ class ImageStudioViewModel : ViewModel() {
         generationJob?.cancel()
         val handle = synchronized(contextLock) { contextHandle }
         if (handle != 0L) engine.nativeCancel(handle)
-        mutableState.value = mutableState.value.copy(statusTitle = "Cancelling", statusDetail = "Stopping the native generation safely…")
+        mutableState.value = mutableState.value.copy(cancelling = true, statusTitle = "Cancelling", statusDetail = "Stopping the native generation safely…")
     }
 
     override fun onCleared() {
