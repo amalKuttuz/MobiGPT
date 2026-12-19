@@ -97,15 +97,21 @@ class ImageStudioViewModel : ViewModel() {
                             "Native engine returned an empty model context. Check device compatibility and model integrity."
                         }
                         val accepted = synchronized(contextLock) {
-                            if (cleared.get()) false else {
+                            if (cleared.get() || generationJob?.isActive != true) false else {
                                 contextHandle = createdHandle
                                 contextModelPath = modelPath
                                 true
                             }
                         }
                         if (!accepted) {
+                            // Stop can be requested while native model loading is blocking.
+                            // The load itself cannot be interrupted, so release its handle
+                            // immediately when it returns instead of retaining an orphaned context.
+                            runCatching { engine.nativeCancel(createdHandle) }
                             engine.nativeRelease(createdHandle)
-                            throw kotlinx.coroutines.CancellationException("Image Studio was closed while loading the model.")
+                            throw kotlinx.coroutines.CancellationException(
+                                "Image Studio was closed or generation was cancelled while loading the model."
+                            )
                         }
                     }
                     currentCoroutineContext().ensureActive()
